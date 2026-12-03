@@ -1,0 +1,16 @@
+{
+  "name": "tntt-jeanne-darc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env backend/server.mjs --demo",
+    "start": "node --env-file-if-exists=.env backend/server.mjs"
+  },
+  "dependencies": {
+    "exceljs": "4.4.0"
+  }
+}
