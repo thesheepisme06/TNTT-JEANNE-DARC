@@ -41,9 +41,30 @@ npm.cmd run import:parish -- --program "$env:USERPROFILE\Downloads\Chương trì
 
 `--accounts` là tùy chọn để nhập quyền từ tệp JSON riêng. Mỗi mục gồm `email`, `name`, `role` và `classes` (ví dụ `["thieu-3"]` cho lớp Thiếu 3). Với Ban hành chính, có thể dùng `"admin_access": true` để cấp thêm quyền quản trị. Khi chuyển máy, sao lưu cơ sở dữ liệu chính hoặc chạy lại lệnh với các tệp nguồn và tệp quyền tương ứng.
 
-## Gửi Cha xem qua mạng
+## Chia sẻ bản demo qua GitHub Pages
 
-Để gửi đường dẫn dùng từ bất kỳ máy nào, triển khai ứng dụng Node.js lên máy chủ có HTTPS. Nếu chỉ xem giao diện, có thể chạy `npm.cmd run demo` với cơ sở dữ liệu giả lập tạo mới trên máy chủ. Để Cha xem hồ sơ thật, chạy `npm.cmd start`, dùng ổ lưu SQLite riêng, cấu hình Google OAuth với tên miền HTTPS và cấp quyền cho tài khoản Google của Cha. Khi triển khai, đặt `HOST=0.0.0.0` và `APP_ORIGIN` bằng URL HTTPS được cấp.
+GitHub Pages phục vụ bản demo trong `docs/`. `docs/index.html` chứa sẵn giao diện, JavaScript và ảnh. Cha có thể mở link trên máy tính hoặc điện thoại để xem lịch, điểm danh và nhập điểm với dữ liệu mẫu. Các thao tác được lưu trong trình duyệt đang dùng.
+
+Khi có thay đổi giao diện, tạo lại bản demo rồi cập nhật tệp xuất bản bằng PowerShell:
+
+```powershell
+npm.cmd run build:demo
+Copy-Item -LiteralPath dist/demo/index.html -Destination docs/index.html
+```
+
+Commit và push các tệp xuất bản từ nhánh `main`:
+
+```powershell
+git switch main
+git add -- .gitignore README.md docs/index.html docs/.nojekyll
+git diff --cached --name-only
+git commit -m "Publish interactive demo on GitHub Pages"
+git push origin main
+```
+
+Trên GitHub, mở **Settings → Pages**. Trong **Build and deployment**, chọn **Deploy from a branch**, rồi chọn **main** và **/docs** và bấm **Save**. Khi triển khai xong, bấm **Visit site** để lấy link gửi Cha. [Hướng dẫn GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+URL dự kiến của repo hiện tại là <https://thesheepisme06.github.io/TNTT-JEANNE-DARC/>. `docs/` chỉ dùng dữ liệu mẫu. Giữ hồ sơ thật, workbook và khóa cấu hình trong nơi lưu riêng hoặc trong `data/` và `.env` đã được Git bỏ qua.
 
 ## Sử dụng
 
