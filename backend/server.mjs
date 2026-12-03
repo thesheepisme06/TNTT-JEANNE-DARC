@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { all, get, run, demo, demoUsers, saveLesson, transaction } from './database.mjs';
 import { currentUser, google, googleEnabled, logout, origin, port, setDemoRole } from './auth.mjs';
 import { excelType, parseWorkbook, template } from './workbook.mjs';
+import { canGrantAccess, googleEmail, memberRoles } from './members.mjs';
 import { dateKey, sunday } from '../frontend/calendar.mjs';
 
 const assets = new Map([
@@ -60,7 +61,7 @@ function folded(value) {
   return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 }
 function classIds(user) {
-  return user.role === 'teacher' ? all('SELECT class_id AS id FROM assignments WHERE email=?', user.email).map(({ id }) => id)
+  return user.role === 'teacher' ? user.teachingClasses
     : all('SELECT id FROM classes ORDER BY rowid').map(({ id }) => id);
 }
 function canManage(user) {
@@ -72,7 +73,7 @@ function lessonInput(value) {
   return {
     class_id: value.class_id, date: validDate(value.date), number: value.number, time: clean(value.time, 40),
     title: clean(value.title, 200, true), description: clean(value.description, 4000), tasks: clean(value.tasks, 4000),
-    teacher: clean(value.teacher, 150), assistant: clean(value.assistant, 150),
+    teacher: clean(value.teacher, 400), assistant: clean(value.assistant, 150),
   };
 }
 function studentIds(id) {
@@ -83,7 +84,9 @@ async function api(request, response, url) {
   const path = url.pathname;
   const method = request.method;
   const user = currentUser(request);
-  if (path === '/api/session' && method === 'GET') return json(response, { user, demo, googleEnabled });
+  if (user) user.teachingClasses = all(`SELECT a.class_id FROM assignments a JOIN classes c ON c.id=a.class_id
+    WHERE a.email=? ORDER BY c.rowid`, user.email).map(({ class_id }) => class_id);
+  if (path === '/api/session' && method === 'GET') return json(response, { user, demo, googleEnabled, demoRoles: demo ? Object.keys(demoUsers) : [] });
   if (path === '/api/demo-role' && method === 'POST' && demo) {
     const { role } = await body(request);
     if (!Object.hasOwn(demoUsers, role)) fail('Vai trò không hợp lệ.');
@@ -98,11 +101,22 @@ async function api(request, response, url) {
   const ids = classIds(user);
   const allowed = (item) => ids.includes(item.class_id ?? item.id);
   if (path === '/api/overview' && method === 'GET') {
-    const classes = all(`SELECT c.*, (SELECT count(*) FROM students s WHERE s.class_id=c.id) AS count,
-      (SELECT group_concat(u.name, ', ') FROM assignments a JOIN users u USING(email) WHERE a.class_id=c.id) AS teachers
+    const classes = all(`SELECT c.*, (SELECT count(*) FROM students s WHERE s.class_id=c.id) AS count
       FROM classes c ORDER BY c.rowid`).filter(allowed);
+    const directory = all('SELECT class_id,name FROM class_staff ORDER BY position');
+    const teachers = all('SELECT a.class_id,u.name FROM assignments a JOIN users u USING(email) ORDER BY u.name');
+    for (const cls of classes) {
+      const names = directory.filter(({ class_id }) => class_id === cls.id).map(({ name }) => name);
+      if (!demo || !names.length) {
+        const assigned = teachers.filter(({ class_id }) => class_id === cls.id).map(({ name }) => name);
+        const known = new Set(names.map(folded));
+        names.push(...assigned.filter((name) => !known.has(folded(name))));
+      }
+      cls.teachers = [...new Set(names)].join(', ');
+    }
     const students = all('SELECT * FROM students ORDER BY name COLLATE NOCASE').filter(allowed);
-    const lessons = all(`SELECT * FROM lessons WHERE date BETWEEN ? AND ? ORDER BY date,time,number`,
+    const lessons = all(`SELECT lessons.*, program_imports.label AS program_label FROM lessons
+      LEFT JOIN program_imports USING(class_id,date,number) WHERE date BETWEEN ? AND ? ORDER BY date,time,number`,
       '2000-01-01', '2099-12-31').filter(allowed);
     const week = dateKey(sunday(), -7);
     const attendance = all(`SELECT status,class_id FROM attendance JOIN students ON students.id=attendance.student_id
@@ -110,7 +124,8 @@ async function api(request, response, url) {
     const counts = { marked: attendance.length, attended: attendance.filter(({ status }) => status !== 'absent').length };
     const feasts = Object.fromEntries(all('SELECT date,title FROM feasts').map(({ date, title }) => [date, title]));
     const notices = all('SELECT id,message,created,seen FROM notices WHERE email=? ORDER BY id DESC LIMIT 50', user.email);
-    return json(response, { classes, students, lessons, feasts, notices, counts, week });
+    const leadership = all('SELECT position,name FROM parish_leadership ORDER BY rank');
+    return json(response, { classes, students, lessons, feasts, notices, counts, week, leadership });
   }
   if (path === '/api/notices/read' && method === 'POST') {
     run('UPDATE notices SET seen=1 WHERE email=?', user.email);
@@ -123,7 +138,7 @@ async function api(request, response, url) {
   const classRoute = /^\/api\/classes\/([a-z0-9-]+)(?:\/(attendance|scores))?$/.exec(path);
   if (classRoute) {
     const [, id, section] = classRoute;
-    if (user.role === 'staff') fail('Ban hành chính quản lý danh sách lớp và lịch giáo lý.', 403);
+    if (user.role === 'staff' && !user.teachingClasses.includes(id)) fail('Bạn chưa được phân công đứng lớp này.', 403);
     if (!ids.includes(id)) fail('Bạn chưa được phân công lớp này.', 403);
     if (!section && method === 'GET') {
       const date = validDate(url.searchParams.get('date'), true);
@@ -174,8 +189,7 @@ async function api(request, response, url) {
     if (!cls) fail('Lớp không tồn tại.');
     const result = transaction(() => {
       const { lastInsertRowid: id } = run('INSERT INTO students(name,class_id) VALUES (?,?)', name, cls.id);
-      const notices = run(`INSERT INTO notices(email,message) SELECT assignments.email,? FROM assignments
-        JOIN users USING(email) WHERE class_id=? AND users.role='teacher'`, `Lớp ${cls.name} có học sinh mới: ${name}.`, cls.id);
+      const notices = run(`INSERT INTO notices(email,message) SELECT email,? FROM assignments WHERE class_id=?`, `Lớp ${cls.name} có học sinh mới: ${name}.`, cls.id);
       return { id, notified: notices.changes };
     });
     return json(response, result, 201);
@@ -214,6 +228,7 @@ async function api(request, response, url) {
     const file = await rawBody(request, 2 * 1024 * 1024);
     const rows = await parseWorkbook(file, fail);
     const classes = new Map(all('SELECT id,name FROM classes').map(({ id, name }) => [folded(name), id]));
+    if (classes.has('hiep')) classes.set('hiep 1', classes.get('hiep'));
     const keys = new Set();
     const lessons = rows.map(({ index, className, ...row }) => {
       try {
@@ -231,7 +246,7 @@ async function api(request, response, url) {
     return json(response, { count: lessons.length });
   }
   if (path === '/api/members') {
-    if (user.role !== 'admin') fail('Chỉ quản trị viên được cấp quyền thành viên.', 403);
+    if (!canGrantAccess(user.role)) fail('Bạn cần quyền quản trị để cấp quyền thành viên.', 403);
     if (method === 'GET') return json(response, all(`SELECT u.email,u.name,u.role,
       (SELECT group_concat(class_id) FROM assignments a WHERE a.email=u.email) AS classes FROM users u ORDER BY u.name`));
     if (method === 'PUT') {
@@ -239,14 +254,13 @@ async function api(request, response, url) {
       const email = clean(data.email, 254, true).toLowerCase();
       const name = clean(data.name, 150, true);
       const role = data.role;
-      if (!/^[^\s@]+@gmail\.com$/.test(email) && !(demo && Object.values(demoUsers).includes(email)) &&
-        !(demo && get('SELECT 1 FROM users WHERE email=?', email))) fail('Vui lòng nhập địa chỉ Gmail.');
-      if (!['admin', 'staff', 'teacher'].includes(role) || !Array.isArray(data.classes) || data.classes.some((id) => !ids.includes(id))) fail('Quyền hoặc lớp không hợp lệ.');
-      if (email === user.email && role !== 'admin') fail('Bạn không thể hạ quyền tài khoản đang đăng nhập.');
+      if (!googleEmail(email)) fail('Vui lòng nhập địa chỉ tài khoản Google.');
+      if (!memberRoles.includes(role) || !Array.isArray(data.classes) || data.classes.some((id) => !ids.includes(id))) fail('Quyền hoặc lớp không hợp lệ.');
+      if (email === user.email && !canGrantAccess(role)) fail('Bạn không thể hạ quyền tài khoản đang đăng nhập.');
       transaction(() => {
         run(`INSERT INTO users(email,name,role) VALUES (?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role`, email, name, role);
         run('DELETE FROM assignments WHERE email=?', email);
-        if (role === 'teacher') for (const id of new Set(data.classes)) run('INSERT INTO assignments VALUES (?,?)', email, id);
+        for (const id of new Set(data.classes)) run('INSERT INTO assignments VALUES (?,?)', email, id);
       });
       return json(response, { ok: true });
     }

@@ -4,7 +4,9 @@ import { dateKey, dateLabel, feastLabel, sunday, today } from './calendar.mjs';
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
-const roles = { admin: 'Quản trị viên', staff: 'Ban hành chính', teacher: 'Huynh trưởng' };
+const roles = { admin: 'Quản trị viên', priest: 'Cha', board: 'Ban quản trị và Ban hành chính', staff: 'Ban hành chính', teacher: 'Huynh trưởng' };
+const schoolYear = (date) => String(Number(date.slice(0, 4)) - Number(date.slice(5, 7) < '08'));
+const schoolYearLabel = (year) => `${year}–${Number(year) + 1}`;
 const nav = [
   ['tong-quan', 'home', 'Tổng quan'], ['lop', 'book', 'Lớp của tôi'], ['hoc-sinh', 'users', 'Học sinh của tôi'],
   ['lich', 'calendar', 'Lịch giáo lý'], ['quan-tri', 'shield', 'Quản trị'],
@@ -12,7 +14,7 @@ const nav = [
 const statuses = { present: ['check', 'Có mặt'], late: ['late', 'Đi trễ'], absent: ['x', 'Vắng mặt'] };
 const state = {
   session: null, overview: null, route: [], date: sunday(), scheduleDate: sunday(), scheduleMode: 'week',
-  scheduleClass: '', scheduleYear: sunday().slice(0, 4), search: '', classFilter: '', rows: [], rowsKey: '',
+  scheduleClass: '', scheduleYear: schoolYear(sunday()), search: '', classFilter: '', rows: [], rowsKey: '',
   changes: new Map(), members: [], sidebar: false,
 };
 let toastTimer;
@@ -21,21 +23,22 @@ let routeRequest = 0;
 const escape = (value = '') => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const fold = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 const manage = () => state.session.user.role !== 'teacher';
-const admin = () => state.session.user.role === 'admin';
-const teach = () => state.session.user.role !== 'staff';
+const admin = () => ['admin', 'priest', 'board'].includes(state.session.user.role);
+const ownClasses = () => state.session.user.teachingClasses;
+const teach = (id) => state.session.user.role !== 'staff' || (id ? ownClasses().includes(id) : ownClasses().length > 0);
 const classById = (id) => state.overview.classes.find((item) => item.id === id);
 const count = (value) => new Intl.NumberFormat('vi-VN').format(value);
 const abbr = (name) => name.split(/\s+/).slice(-2).map((word) => word[0]).join('').toUpperCase();
-const personAvatar = (name, tone = 'purple') => `<span class="avatar ${tone}" aria-hidden="true">${escape(abbr(name))}</span>`;
+const personAvatar = (name, tone = 'accent') => `<span class="avatar ${tone}" aria-hidden="true">${escape(abbr(name))}</span>`;
 const fullDate = (date) => date === sunday(date)
   ? `Chúa nhật, ${dateLabel(date, { day: '2-digit', month: 'long', year: 'numeric' })}`
   : dateLabel(date, { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
 const shortDate = (date) => dateLabel(date, { day: '2-digit', month: '2-digit', year: 'numeric' });
-const isClassDetail = () => teach() && state.route[0] === 'lop' && Boolean(classById(state.route[1]));
+const isClassDetail = () => state.route[0] === 'lop' && Boolean(classById(state.route[1])) && teach(state.route[1]);
 const isScores = () => state.route[2] === 'diem-so';
 const weekLessons = () => state.overview.lessons.filter(({ date }) => date === sunday());
-const tone = (id = '') => ({ au: 'purple', thieu: 'green', nghia: 'gold', hiep: 'blue', chi: 'rose', du: 'blue' }[id.split('-')[0]] || 'purple');
-const tile = (symbol, color = 'purple') => `<span class="icon-tile ${color}">${icon(symbol)}</span>`;
+const tone = (id = '') => ({ chi: 'rose', au: 'green', thieu: 'blue', nghia: 'gold', hiep: 'brown', du: 'red' }[id.split('-')[0]] || 'accent');
+const tile = (symbol, color = 'accent') => `<span class="icon-tile ${color}">${icon(symbol)}</span>`;
 const logo = () => `<span class="logo-mark">${icon('cross')}</span><span class="brand-text"><strong>TNTT Jeanne d’Arc</strong><small>GIÁO XỨ JEANNE D’ARC</small></span>`;
 const button = (label, symbol, action, type = 'secondary') => `<button class="btn ${type}" type="button" data-action="${action}">${symbol ? icon(symbol) : ''}${label}</button>`;
 const empty = (label, symbol = 'file') => `<div class="empty">${tile(symbol)}<p>${label}</p></div>`;
@@ -91,6 +94,8 @@ function shell(content) {
   const [page = 'tong-quan'] = state.route;
   const current = nav.find(([id]) => id === page) ?? nav[0];
   const { user, demo } = state.session;
+  const preferredClass = page === 'lop' && ownClasses().includes(state.route[1]) ? state.route[1] : ownClasses()[0];
+  document.documentElement.dataset.theme = preferredClass ? tone(preferredClass) : 'leadership';
   app.innerHTML = `<div class="layout">
     <button class="mobile-scrim ${state.sidebar ? 'visible' : ''}" data-action="menu" aria-label="Đóng trình đơn"></button>
     <aside class="sidebar ${state.sidebar ? 'expanded' : ''}" aria-label="Điều hướng">
@@ -134,8 +139,9 @@ function stat(symbol, color, title, value, detail) {
 function home() {
   const data = state.overview;
   const date = sunday();
-  const upcoming = weekLessons();
-  const firstClass = upcoming[0]?.class_id || data.classes[0]?.id;
+  const owns = (lesson) => ownClasses().includes(lesson.class_id);
+  const upcoming = weekLessons().sort((a, b) => Number(owns(b)) - Number(owns(a)));
+  const firstClass = ownClasses()[0] || (teach() ? upcoming[0]?.class_id || data.classes[0]?.id : undefined);
   const feast = data.feasts[date] || feastLabel(date);
   const attendance = data.counts.marked ? `${count(Math.round(data.counts.attended / data.counts.marked * 100))}%` : '—';
   return `${intro(`Chào ${escape(state.session.user.name)}!`, 'Theo dõi lớp học, điểm danh và lịch giáo lý của giáo xứ.')}
@@ -146,7 +152,7 @@ function home() {
       ${link('Xem lịch giáo lý', 'book', '#lich', 'hero-button')}</div>
     </section>
     <section class="stats" aria-label="Thống kê giáo lý">
-      ${stat('book', 'purple', 'Lớp phụ trách', count(data.classes.length), manage() ? 'Các lớp trong hệ thống' : 'Các lớp được phân công')}
+      ${stat('book', 'accent', manage() ? 'Lớp giáo lý' : 'Lớp phụ trách', count(data.classes.length), manage() ? 'Các lớp trong hệ thống' : 'Các lớp được phân công')}
       ${stat('users', 'gold', 'Tổng số học sinh', count(data.students.length), 'Trong các lớp bạn có quyền xem')}
       ${stat('attendance', 'green', 'Tỷ lệ đi học', attendance, `Tuần trước · ${shortDate(data.week)}`)}
     </section>
@@ -156,9 +162,9 @@ function home() {
         ${upcoming.length ? `<div class="lesson-list">${upcoming.slice(0, 4).map(lessonRow).join('')}</div>` : empty('Các lớp của bạn chưa có bài học cho Chúa nhật này.', 'calendar')}
       </section>
       <section class="panel quick-panel"><div class="section-head"><div><h2>Thao tác nhanh</h2></div></div>
-        ${teach() && firstClass ? quick('attendance', 'purple', 'Điểm danh', 'Ghi nhận chuyên cần theo tuần', `#lop/${firstClass}`) : ''}
+        ${teach() && firstClass ? quick('attendance', 'accent', 'Điểm danh', 'Ghi nhận chuyên cần theo tuần', `#lop/${firstClass}`) : ''}
         ${teach() && firstClass ? quick('chart', 'gold', 'Nhập điểm kiểm tra', 'Cập nhật 5 cột điểm', `#lop/${firstClass}/diem-so`) : ''}
-        ${!teach() ? quick('upload', 'purple', 'Nhập lịch Excel', 'Cập nhật chương trình giáo lý', '', 'import') : ''}
+        ${!teach() ? quick('upload', 'accent', 'Nhập lịch Excel', 'Cập nhật chương trình giáo lý', '', 'import') : ''}
         ${manage() ? quick('plus', 'green', 'Thêm học sinh', 'Ghi danh vào lớp giáo lý', '', 'student') : quick('calendar', 'green', 'Xem lịch giáo lý', 'Xem bài học và người dạy', '#lich')}
       </section>
     </div>`;
@@ -170,11 +176,13 @@ function quick(symbol, color, title, description, href, action) {
 }
 
 function lessonKey(lesson) { return `${lesson.class_id}/${lesson.date}/${lesson.number}`; }
+const lessonLabel = (lesson) => lesson.program_label || `Buổi ${lesson.number}`;
+const lessonStaff = (lesson) => lesson.teacher || (/^(nghi|khong hoc|khong sinh hoat)\b/.test(fold(lesson.title)) ? '—' : 'Chưa phân công buổi này');
 
 function lessonRow(lesson) {
   const cls = classById(lesson.class_id);
   return `<button class="lesson-row" type="button" data-action="lesson-view" data-key="${lessonKey(lesson)}">
-    ${tile('book', tone(cls.id))}<span class="lesson-main"><small>${escape(cls.name)} · Buổi ${lesson.number}</small><strong>${escape(lesson.title)}</strong><span>${escape(lesson.teacher || 'Chưa phân công')}</span></span>
+    ${tile('book', tone(cls.id))}<span class="lesson-main"><small>${escape(cls.name)} · ${escape(lessonLabel(lesson))}</small><strong>${escape(lesson.title)}</strong><span>${escape(lessonStaff(lesson))}</span></span>
     <span class="lesson-time">${icon('clock')}${escape(lesson.time || 'Chưa có giờ')}</span>${icon('right', 'quick-arrow')}</button>`;
 }
 
@@ -186,7 +194,7 @@ function classesPage() {
       ${classes.filter((cls) => cls.sector === sector).map((cls) => `<article class="panel class-card">
       <div class="class-card-head">${tile('book', tone(cls.id))}<div><h3>${escape(cls.name)}</h3><p>${cls.count} học sinh</p></div></div>
       <p class="class-teachers">${icon('user')}${escape(cls.teachers || 'Chưa phân công huynh trưởng')}</p>
-      <div class="class-actions">${teach() ? `${link('Điểm danh', 'attendance', `#lop/${cls.id}`, 'primary')}${link('Điểm số', 'chart', `#lop/${cls.id}/diem-so`)}`
+      <div class="class-actions">${teach(cls.id) ? `${link('Điểm danh', 'attendance', `#lop/${cls.id}`, 'primary')}${link('Điểm số', 'chart', `#lop/${cls.id}/diem-so`)}`
     : `<button class="btn primary" data-action="student" data-key="${cls.id}">${icon('plus')} Thêm học sinh</button>`}</div>
       </article>`).join('')}</div></section>`).join('') : empty('Bạn chưa được phân công lớp.', 'book')}`;
 }
@@ -208,7 +216,7 @@ function studentResults() {
   results.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
   return results.length ? `<div class="table-scroll"><table class="data-table student-table"><thead><tr><th>Họ và tên</th><th>Lớp</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
     <tbody>${results.map(({ name, class_id }) => `<tr><th scope="row"><span class="student-name">${personAvatar(name, tone(class_id))}${escape(name)}</span></th>
-      <td><span class="pill ${tone(class_id)}">${escape(classById(class_id).name)}</span></td><td>${teach() ? `<a href="#lop/${class_id}" class="text-link">Xem lớp ${icon('right')}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+      <td><span class="pill ${tone(class_id)}">${escape(classById(class_id).name)}</span></td><td>${teach(class_id) ? `<a href="#lop/${class_id}" class="text-link">Xem lớp ${icon('right')}</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`
     : empty('Không tìm thấy học sinh phù hợp.', 'users');
 }
 
@@ -259,18 +267,18 @@ function schedulePage() {
   const weekStart = dateKey(weekEnd, -6);
   const lessons = state.overview.lessons.filter((lesson) =>
     (!state.scheduleClass || state.scheduleClass === lesson.class_id) && (state.scheduleMode === 'year'
-      ? lesson.date.slice(0, 4) === state.scheduleYear : lesson.date >= weekStart && lesson.date <= weekEnd));
-  const years = [...new Set([sunday().slice(0, 4), state.scheduleYear, ...state.overview.lessons.map(({ date }) => date.slice(0, 4))])].sort();
+      ? schoolYear(lesson.date) === state.scheduleYear : lesson.date >= weekStart && lesson.date <= weekEnd));
+  const years = [...new Set([schoolYear(sunday()), state.scheduleYear, ...state.overview.lessons.map(({ date }) => schoolYear(date))])].sort();
   return `${intro('Lịch giáo lý', 'Xem bài học, nội dung chuẩn bị và huynh trưởng phụ trách từng buổi.', manage() ? `${button('Nhập Excel', 'upload', 'import')}${button('Thêm buổi học', 'plus', 'lesson-new', 'primary')}` : '')}
     <section class="panel list-panel"><div class="list-toolbar schedule-toolbar">
-      <div class="segment" aria-label="Chế độ lịch"><button data-action="schedule-week" aria-pressed="${state.scheduleMode === 'week'}">Theo tuần</button><button data-action="schedule-year" aria-pressed="${state.scheduleMode === 'year'}">Cả năm</button></div>
-      ${state.scheduleMode === 'week' ? dateControls(weekEnd, 'schedule') : `<label class="select-wrap"><span class="sr-only">Năm</span><select id="schedule-year">${years.map((year) => `<option ${year === state.scheduleYear ? 'selected' : ''}>${year}</option>`).join('')}</select></label>`}
+      <div class="segment" aria-label="Chế độ lịch"><button data-action="schedule-week" aria-pressed="${state.scheduleMode === 'week'}">Theo tuần</button><button data-action="schedule-year" aria-pressed="${state.scheduleMode === 'year'}">Cả năm học</button></div>
+      ${state.scheduleMode === 'week' ? dateControls(weekEnd, 'schedule') : `<label class="select-wrap"><span class="sr-only">Năm học</span><select id="schedule-year">${years.map((year) => `<option value="${year}" ${year === state.scheduleYear ? 'selected' : ''}>${schoolYearLabel(year)}</option>`).join('')}</select></label>`}
       <label class="select-wrap"><span class="sr-only">Lọc theo lớp</span><select id="schedule-class">${selectClass(state.scheduleClass, 'Tất cả lớp')}</select></label>
-    </div><div class="schedule-range">${state.scheduleMode === 'week' ? `${shortDate(weekStart)} – ${shortDate(weekEnd)}` : `Năm ${state.scheduleYear}`}<span>${lessons.length} buổi học</span></div>
+    </div><div class="schedule-range">${state.scheduleMode === 'week' ? `${shortDate(weekStart)} – ${shortDate(weekEnd)}` : `Năm học ${schoolYearLabel(state.scheduleYear)}`}<span>${lessons.length} mục lịch</span></div>
     ${lessons.length ? `<div class="table-scroll"><table class="data-table schedule-table"><thead><tr><th>Buổi</th><th>Ngày và giờ</th><th>Lớp</th><th>Bài học</th><th>Nội dung</th><th>Việc chuẩn bị</th><th>Huynh trưởng</th><th>Trợ giảng</th></tr></thead>
-      <tbody>${lessons.map((lesson) => `<tr><td>${lesson.number}</td><td><strong>${shortDate(lesson.date)}</strong><br>${escape(lesson.time || '—')}</td><td><span class="pill ${tone(lesson.class_id)}">${escape(classById(lesson.class_id).name)}</span></td>
+      <tbody>${lessons.map((lesson) => `<tr><td>${escape(lessonLabel(lesson))}</td><td><strong>${shortDate(lesson.date)}</strong><br>${escape(lesson.time || '—')}</td><td><span class="pill ${tone(lesson.class_id)}">${escape(classById(lesson.class_id).name)}</span></td>
       <th scope="row"><button class="text-link lesson-title" data-action="lesson-view" data-key="${lessonKey(lesson)}">${escape(lesson.title)}</button></th>
-      <td>${escape(lesson.description || '—')}</td><td>${escape(lesson.tasks || '—')}</td><td>${escape(lesson.teacher || '—')}</td><td>${escape(lesson.assistant || '—')}</td></tr>`).join('')}</tbody></table></div>
+      <td>${escape(lesson.description || '—')}</td><td>${escape(lesson.tasks || '—')}</td><td>${escape(lessonStaff(lesson))}</td><td>${escape(lesson.assistant || '—')}</td></tr>`).join('')}</tbody></table></div>
       <div class="schedule-mobile lesson-list">${lessons.map((lesson) => `<div class="mobile-lesson"><p>${shortDate(lesson.date)}</p>${lessonRow(lesson)}</div>`).join('')}</div>`
       : empty('Chưa có buổi học trong khoảng thời gian đã chọn.', 'calendar')}</section>`;
 }
@@ -282,19 +290,27 @@ function adminPage() {
       <article class="panel admin-card">${tile('book')}<h2>Chương trình giáo lý</h2><p>Nhập lịch học cả năm bằng Excel hoặc sửa từng buổi trong lịch.</p>${button('Nhập lịch Excel', 'upload', 'import')}</article>
       <article class="panel admin-card">${tile('cross', 'gold')}<h2>Lịch phụng vụ</h2><p>Cập nhật tên lễ cho Chúa nhật để hiển thị trên trang chủ.</p>${button('Cập nhật tên lễ', 'edit', 'feast')}</article>
     </div>
-    ${admin() ? `<section class="panel list-panel members"><div class="list-toolbar"><div><h2>Thành viên</h2><p>Cấp quyền đăng nhập và phân công lớp theo Gmail.</p></div>${button('Cấp quyền', 'plus', 'member-new', 'primary')}</div>
+    ${state.overview.leadership.length ? `<section class="panel list-panel members"><div class="list-toolbar"><h2>Ban điều hành xứ đoàn</h2></div><dl class="leadership-list">${state.overview.leadership.map(({ position, name }) => `<div><dt>${escape(position)}</dt><dd>${escape(name)}</dd></div>`).join('')}</dl></section>` : ''}
+    ${admin() ? `<section class="panel list-panel members"><div class="list-toolbar"><div><h2>Thành viên</h2><p>Cấp quyền tài khoản Google và phân công lớp.</p></div>${button('Cấp quyền', 'plus', 'member-new', 'primary')}</div>
       ${state.members.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Thành viên</th><th>Vai trò</th><th>Lớp phụ trách</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
       <tbody>${state.members.map((member, index) => `<tr><th scope="row">${escape(member.name)}<small class="member-email">${escape(member.email)}</small></th><td>${roles[member.role]}</td>
       <td>${escape(member.classes?.split(',').map((id) => classById(id)?.name).filter(Boolean).join(', ') || '—')}</td><td><button class="text-link" data-action="member-edit" data-key="${index}">Sửa quyền</button></td></tr>`).join('')}</tbody></table></div>` : empty('Chưa có thành viên.')}</section>` : ''}`;
 }
 
 function loginPage() {
+  delete document.documentElement.dataset.theme;
   const error = new URLSearchParams(location.search).get('dang-nhap');
-  const errors = { 'chua-cap-quyen': 'Gmail này chưa được cấp quyền. Hãy liên hệ quản trị viên giáo xứ.', 'thu-lai': 'Chưa hoàn tất đăng nhập. Vui lòng thử lại.', 'chua-cau-hinh': 'Đăng nhập Google đang chờ cấu hình.' };
-  app.innerHTML = `<main class="login"><div class="login-box"><div class="brand">${logo()}</div><h1>Đăng nhập</h1>
-  <p>Dùng địa chỉ Gmail đã đăng ký với Giáo xứ Jeanne d’Arc.</p>
-  ${errors[error] ? `<p role="alert" class="form-error">${errors[error]}</p>` : ''}
-  ${state.session.googleEnabled ? '<a class="btn primary" href="/auth/google">Đăng nhập bằng Google</a>' : '<p class="muted">Đăng nhập Google đang chờ cấu hình.</p>'}</div><div class="login-art" aria-hidden="true"></div></main>`;
+  const errors = { 'chua-cap-quyen': 'Tài khoản này chưa được xác thực hoặc cấp quyền. Hãy liên hệ quản trị viên giáo xứ.', 'thu-lai': 'Chưa hoàn tất đăng nhập. Vui lòng thử lại.' };
+  const googleMark = `<svg class="google-mark" viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.24 5.48-4.76 7.18l7.73 6C44.42 38.04 46.98 31.86 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.41 14.41 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+  const signIn = state.session.googleEnabled
+    ? `<a class="google-button" href="/auth/google">${googleMark}Đăng nhập bằng Google</a>`
+    : `<button class="google-button" type="button" disabled>${googleMark}Đăng nhập bằng Google</button>`;
+  app.innerHTML = `<main class="login"><div class="login-art" aria-hidden="true"></div>
+    <section class="login-box" aria-labelledby="login-title"><div class="login-card"><div class="brand login-brand">${logo()}</div>
+    <h1 id="login-title">Đăng nhập</h1><p>Dùng tài khoản Google đã được Giáo xứ Jeanne d’Arc cấp quyền.</p>
+    ${signIn}
+    ${errors[error] ? `<p role="alert" class="form-error">${errors[error]}</p>` : ''}
+    ${state.session.googleEnabled ? '' : '<p class="login-status">Đăng nhập Google đang chờ cấu hình.</p>'}</div></section></main>`;
 }
 
 function render() {
@@ -425,19 +441,23 @@ function studentDialog(selected) {
 function lessonDialog(lesson) {
   const area = (label, name) => `<label class="field"><span>${label}</span><textarea name="${name}" rows="3" maxlength="4000">${escape(lesson?.[name])}</textarea></label>`;
   const previous = lesson ? `<input type="hidden" name="previous" value="${lessonKey(lesson)}">` : '';
+  const classId = lesson?.class_id || state.scheduleClass;
+  const teachers = lesson ? lesson.teacher : classById(classId)?.teachers || '';
   setDialog(lesson ? 'Sửa buổi học' : 'Thêm buổi học', modalForm('lesson', `${previous}
-    <div class="form-grid"><label class="field"><span>Lớp giáo lý</span><span class="select-wrap"><select name="class_id" required>${selectClass(lesson?.class_id || state.scheduleClass)}</select></span></label>
+    <div class="form-grid"><label class="field"><span>Lớp giáo lý</span><span class="select-wrap"><select name="class_id" required>${selectClass(classId)}</select></span></label>
     <label class="field"><span>Buổi số</span><input type="number" name="number" min="1" max="999" value="${lesson?.number || ''}" required></label>
     ${field('Ngày học', 'date', lesson?.date || state.scheduleDate, { type: 'date', required: true })}
     ${field('Giờ học', 'time', lesson?.time, { length: 40 })}</div>
     ${field('Tên bài học', 'title', lesson?.title, { required: true })}${area('Nội dung', 'description')}${area('Việc chuẩn bị', 'tasks')}
-    <div class="form-grid">${field('Huynh trưởng đứng lớp', 'teacher', lesson?.teacher, { length: 150 })}${field('Trợ giảng', 'assistant', lesson?.assistant, { length: 150 })}</div>`, 'Lưu buổi học'));
+    <label class="field"><span>Huynh trưởng đứng lớp</span><textarea name="teacher" rows="2" maxlength="400">${escape(teachers)}</textarea><small class="muted">Ngăn cách tên bằng dấu phẩy. Xóa tên người vắng để cập nhật buổi này.</small></label>
+    ${field('Trợ giảng', 'assistant', lesson?.assistant, { length: 150 })}`, 'Lưu buổi học'));
+  dialog.querySelector('[name="teacher"]').dataset.suggested = teachers;
 }
 
 function viewLesson(lesson) {
   const cls = classById(lesson.class_id);
-  setDialog(escape(lesson.title), `<div class="lesson-details"><p class="detail-meta"><span class="pill ${tone(cls.id)}">${escape(cls.name)} · Buổi ${lesson.number}</span><span>${icon('calendar')}${shortDate(lesson.date)}</span><span>${icon('clock')}${escape(lesson.time || 'Chưa có giờ')}</span></p>
-  <dl><div><dt>Huynh trưởng đứng lớp</dt><dd>${escape(lesson.teacher || 'Chưa phân công')}</dd></div><div><dt>Trợ giảng</dt><dd>${escape(lesson.assistant || '—')}</dd></div>
+  setDialog(escape(lesson.title), `<div class="lesson-details"><p class="detail-meta"><span class="pill ${tone(cls.id)}">${escape(cls.name)} · ${escape(lessonLabel(lesson))}</span><span>${icon('calendar')}${shortDate(lesson.date)}</span><span>${icon('clock')}${escape(lesson.time || 'Chưa có giờ')}</span></p>
+  <dl><div><dt>Người dạy buổi này</dt><dd>${escape(lessonStaff(lesson))}</dd></div><div><dt>Nhóm phụ trách lớp</dt><dd>${escape(cls.teachers || '—')}</dd></div><div><dt>Trợ giảng</dt><dd>${escape(lesson.assistant || '—')}</dd></div>
   <div><dt>Nội dung bài học</dt><dd>${escape(lesson.description || '—')}</dd></div><div><dt>Việc chuẩn bị</dt><dd>${escape(lesson.tasks || '—')}</dd></div></dl>
   <div class="dialog-actions">${button('Đóng', '', 'close')}${manage() ? `<button class="btn primary" data-action="lesson-edit" data-key="${lessonKey(lesson)}">${icon('edit')} Sửa buổi học</button>` : ''}</div></div>`);
 }
@@ -446,10 +466,10 @@ function memberDialog(member) {
   const classes = member?.classes?.split(',') || [];
   setDialog(member ? 'Sửa quyền thành viên' : 'Cấp quyền thành viên', modalForm('member', `${member
     ? `<input type="hidden" name="email" value="${escape(member.email)}"><p class="muted">${escape(member.email)}</p>`
-    : field('Địa chỉ Gmail', 'email', '', { type: 'email', length: 254, required: true })}
+    : field('Email tài khoản Google', 'email', '', { type: 'email', length: 254, required: true })}
     ${field('Tên hiển thị', 'name', member?.name, { required: true, length: 150 })}
     <label class="field"><span>Vai trò</span><span class="select-wrap"><select name="role">${Object.entries(roles).reverse().map(([key, label]) => `<option value="${key}" ${member?.role === key ? 'selected' : ''}>${label}</option>`).join('')}</select></span></label>
-    <fieldset id="member-classes" ${member && member.role !== 'teacher' ? 'hidden' : ''}><legend>Lớp phụ trách</legend><div class="checkbox-grid">${state.overview.classes.map((cls) => `<label><input type="checkbox" name="classes" value="${cls.id}" ${classes.includes(cls.id) ? 'checked' : ''}>${escape(cls.name)}</label>`).join('')}</div></fieldset>`, 'Lưu quyền'));
+    <fieldset><legend>Lớp phụ trách</legend><div class="checkbox-grid">${state.overview.classes.map((cls) => `<label><input type="checkbox" name="classes" value="${cls.id}" ${classes.includes(cls.id) ? 'checked' : ''}>${escape(cls.name)}</label>`).join('')}</div></fieldset>`, 'Lưu quyền'));
 }
 
 function importDialog() {
@@ -475,10 +495,12 @@ async function noticesDialog() {
 }
 
 function accountDialog() {
-  const { user, demo } = state.session;
-  const fields = demo ? `<label class="field"><span>Vai trò dùng thử</span><span class="select-wrap"><select name="role">${Object.entries(roles).map(([key, label]) => `<option value="${key}" ${key === user.role ? 'selected' : ''}>${label}</option>`).join('')}</select></span></label>` : '';
-  const summary = `<div class="account-summary">${personAvatar(user.name)}<div><strong>${escape(user.name)}</strong><p>${escape(user.email)}</p></div></div>`;
-  setDialog('Tài khoản', demo ? modalForm('demo', summary + fields, 'Đổi vai trò') : `<div class="modal-form">${summary}<p>${roles[user.role]}</p><div class="dialog-actions">${button('Đăng xuất', 'logout', 'logout', 'primary')}</div></div>`);
+  const { user, demo, demoRoles } = state.session;
+  const fields = demo ? `<label class="field"><span>Vai trò dùng thử</span><span class="select-wrap"><select name="role">${demoRoles.map((key) => `<option value="${key}" ${key === user.role ? 'selected' : ''}>${roles[key]}</option>`).join('')}</select></span></label>` : '';
+  const classNames = ownClasses().map((id) => classById(id)?.name).filter(Boolean);
+  const summary = `<div class="account-summary">${personAvatar(user.name)}<div><strong>${escape(user.name)}</strong><p>${escape(user.email)}</p></div></div>
+    <p>${roles[user.role]}${classNames.length ? ` · ${escape(classNames.join(', '))}` : ''}</p>`;
+  setDialog('Tài khoản', demo ? modalForm('demo', summary + fields, 'Đổi vai trò') : `<div class="modal-form">${summary}<div class="dialog-actions">${button('Đăng xuất', 'logout', 'logout', 'primary')}</div></div>`);
 }
 
 async function submit(form) {
@@ -498,7 +520,7 @@ async function submit(form) {
     }
     await api('lessons', options('PUT'));
     state.scheduleDate = sunday(values.date);
-    state.scheduleYear = values.date.slice(0, 4);
+    state.scheduleYear = schoolYear(values.date);
     message = 'Đã lưu buổi học.';
   } else if (type === 'import') {
     if (!values.workbook.name.toLowerCase().endsWith('.xlsx')) throw new Error('Hãy chọn tệp .xlsx.');
@@ -511,6 +533,7 @@ async function submit(form) {
   } else if (type === 'member') {
     values.classes = fields.getAll('classes');
     await api('members', options('PUT'));
+    if (values.email.toLowerCase() === state.session.user.email) state.session = await api('session');
     message = 'Đã lưu quyền thành viên.';
   } else if (type === 'demo') {
     if (!leaveChanges()) return;
@@ -609,7 +632,14 @@ document.addEventListener('change', async (event) => {
     } else if (input.id === 'schedule-class') { state.scheduleClass = input.value; render(); }
     else if (input.id === 'schedule-year') { state.scheduleYear = input.value; render(); }
     else if (input.id === 'schedule-date' || input.id === 'attendance-date') await changeDate(input.id.split('-')[0], input.value);
-    else if (input.name === 'role' && input.closest('[data-form="member"]')) dialog.querySelector('#member-classes').hidden = input.value !== 'teacher';
+    else if (input.name === 'class_id' && input.closest('[data-form="lesson"]') && !dialog.querySelector('[name="previous"]')) {
+      const teacher = dialog.querySelector('[name="teacher"]');
+      if (teacher.value === teacher.dataset.suggested) {
+        const names = classById(input.value)?.teachers || '';
+        teacher.value = names;
+        teacher.dataset.suggested = names;
+      }
+    }
     else if (input.name === 'date' && input.closest('[data-form="feast"]')) dialog.querySelector('[name="title"]').value = state.overview.feasts[input.value] || '';
   } catch (error) { tell(error.message, true); }
 });

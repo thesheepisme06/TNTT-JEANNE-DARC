@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env backend/server.mjs --demo",
-    "start": "node --env-file-if-exists=.env backend/server.mjs"
+    "start": "node --env-file-if-exists=.env backend/server.mjs",
+    "import:parish": "node --env-file-if-exists=.env backend/import-parish.mjs"
   },
   "dependencies": {
     "exceljs": "4.4.0"

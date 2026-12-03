@@ -18,7 +18,7 @@ export async function template() {
     ['Bắt buộc điền Lớp, Buổi số, Ngày học và Bài học.'],
     ['Ngày học có thể là ô ngày Excel hoặc nhập theo DD/MM/YYYY.'],
     ['Ví dụ: Ấu 1 | 12 | 08:00–09:00 | 06/12/2026 | Chúa Giêsu đến với chúng ta'],
-    ['Tên lớp: Chiên Con, Ấu 1–3, Thiếu 1–3, Nghĩa 1–3, Hiệp 1–2, Dự Trưởng.'],
+    ['Tên lớp: Chiên Con, Ấu 1–3, Thiếu 1–3, Nghĩa 1–3, Hiệp (hoặc Hiệp 1), Hiệp 2, Dự Trưởng.'],
     ['Trùng lớp, ngày và buổi số với lịch hiện có sẽ cập nhật buổi học đó.'],
   ]);
   return book.xlsx.writeBuffer();

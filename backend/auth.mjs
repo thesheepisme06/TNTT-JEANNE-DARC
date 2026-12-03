@@ -67,7 +67,7 @@ export async function google(request, response, url) {
         redirect_uri: callback, grant_type: 'authorization_code', code_verifier: pending.verifier }), signal: AbortSignal.timeout(10000),
     });
     if (!tokens.ok) return finish('thu-lai');
-    const { access_token } = await tokens.json();
+    const { access_token, id_token } = await tokens.json();
     if (!access_token) return finish('thu-lai');
     const identity = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { Authorization: `Bearer ${access_token}` }, signal: AbortSignal.timeout(10000),
@@ -75,9 +75,20 @@ export async function google(request, response, url) {
     if (!identity.ok) return finish('thu-lai');
     const profile = await identity.json();
     const email = profile.email?.toLowerCase();
-    const user = email && get('SELECT email,google_id FROM users WHERE email=?', email);
-    if (!user || profile.email_verified !== true || !profile.sub || (user.google_id && user.google_id !== profile.sub)) return finish('chua-cap-quyen');
-    run('UPDATE users SET google_id=? WHERE email=? AND google_id IS NULL', profile.sub, email);
+    const user = email && get('SELECT 1 FROM users WHERE email=?', email);
+    if (!user || profile.email_verified !== true || !profile.sub) return finish('chua-cap-quyen');
+    if (!email.endsWith('@gmail.com')) {
+      // This ID token comes directly from Google's token endpoint in our code exchange.
+      if (!id_token) return finish('chua-cap-quyen');
+      const claims = JSON.parse(Buffer.from(id_token.split('.')[1], 'base64url'));
+      if (claims.sub !== profile.sub || claims.aud !== clientId || claims.email?.toLowerCase() !== email ||
+        claims.email_verified !== true || typeof claims.hd !== 'string' || !claims.hd ||
+        !['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss) ||
+        !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000) return finish('chua-cap-quyen');
+    }
+    if (!run('UPDATE users SET google_id=? WHERE email=? AND (google_id IS NULL OR google_id=?)', profile.sub, email, profile.sub).changes) {
+      return finish('chua-cap-quyen');
+    }
     const session = random();
     const duration = 8 * 60 * 60;
     run('DELETE FROM sessions WHERE expires<=?', Date.now());
