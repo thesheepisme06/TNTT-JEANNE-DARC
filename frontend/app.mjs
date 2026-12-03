@@ -1,10 +1,12 @@
 import { icon } from './icons.mjs';
 import { dateKey, dateLabel, feastLabel, sunday, today } from './calendar.mjs';
+import { api } from './api.mjs';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
-const roles = { admin: 'Quản trị viên', priest: 'Cha', board: 'Ban quản trị và Ban hành chính', staff: 'Ban hành chính', teacher: 'Huynh trưởng' };
+const roles = { admin: 'Quản trị viên', priest: 'Cha', staff: 'Ban hành chính', teacher: 'Huynh trưởng' };
+const roleLabel = (user) => `${roles[user.role]}${user.role === 'staff' && user.admin_access ? ' · Có quyền quản trị' : ''}`;
 const schoolYear = (date) => String(Number(date.slice(0, 4)) - Number(date.slice(5, 7) < '08'));
 const schoolYearLabel = (year) => `${year}–${Number(year) + 1}`;
 const nav = [
@@ -23,9 +25,10 @@ let routeRequest = 0;
 const escape = (value = '') => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const fold = (value) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 const manage = () => state.session.user.role !== 'teacher';
-const admin = () => ['admin', 'priest', 'board'].includes(state.session.user.role);
+const admin = () => ['admin', 'priest'].includes(state.session.user.role) ||
+  (state.session.user.role === 'staff' && Boolean(state.session.user.admin_access));
 const ownClasses = () => state.session.user.teachingClasses;
-const teach = (id) => state.session.user.role !== 'staff' || (id ? ownClasses().includes(id) : ownClasses().length > 0);
+const teach = (id) => state.session.user.role !== 'staff' || admin() || (id ? ownClasses().includes(id) : ownClasses().length > 0);
 const classById = (id) => state.overview.classes.find((item) => item.id === id);
 const count = (value) => new Intl.NumberFormat('vi-VN').format(value);
 const abbr = (name) => name.split(/\s+/).slice(-2).map((word) => word[0]).join('').toUpperCase();
@@ -43,22 +46,6 @@ const logo = () => `<span class="logo-mark">${icon('cross')}</span><span class="
 const button = (label, symbol, action, type = 'secondary') => `<button class="btn ${type}" type="button" data-action="${action}">${symbol ? icon(symbol) : ''}${label}</button>`;
 const empty = (label, symbol = 'file') => `<div class="empty">${tile(symbol)}<p>${label}</p></div>`;
 const link = (label, symbol, href, type = 'secondary') => `<a class="btn ${type}" href="${href}">${symbol ? icon(symbol) : ''}${label}</a>`;
-
-async function api(path, options = {}) {
-  const { method = 'GET', json, file } = options;
-  const request = { method };
-  if (json !== undefined) {
-    request.headers = { 'Content-Type': 'application/json' };
-    request.body = JSON.stringify(json);
-  } else if (file) {
-    request.headers = { 'Content-Type': 'application/octet-stream' };
-    request.body = file;
-  }
-  const response = await fetch(`/api/${path}`, request);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Không thể kết nối đến hệ thống.');
-  return data;
-}
 
 function tell(message, error = false) {
   clearTimeout(toastTimer);
@@ -93,7 +80,7 @@ function refreshNoticesIndicator() {
 function shell(content) {
   const [page = 'tong-quan'] = state.route;
   const current = nav.find(([id]) => id === page) ?? nav[0];
-  const { user, demo } = state.session;
+  const { user, demo, classPreview, staticDemo } = state.session;
   const preferredClass = page === 'lop' && ownClasses().includes(state.route[1]) ? state.route[1] : ownClasses()[0];
   document.documentElement.dataset.theme = preferredClass ? tone(preferredClass) : 'leadership';
   app.innerHTML = `<div class="layout">
@@ -106,8 +93,8 @@ function shell(content) {
         ${manage() ? `<p class="nav-label secondary-label">HỆ THỐNG</p>${navLink(...nav[4], page)}` : ''}
       </nav>
       <div class="sidebar-bottom">
-        ${demo ? '<div class="demo-label"><span></span>Dữ liệu dùng thử</div>' : ''}
-        <button class="account" data-action="account">${personAvatar(user.name)}<span><strong>${escape(user.name)}</strong><small>${roles[user.role]}</small></span>${icon('down')}</button>
+        ${demo || classPreview ? `<div class="demo-label"><span></span>${classPreview && !staticDemo ? 'Xem thử cục bộ' : 'Dữ liệu dùng thử'}</div>` : ''}
+        <button class="account" data-action="account">${personAvatar(user.name)}<span><strong>${escape(user.name)}</strong><small>${roleLabel(user)}</small></span>${icon('down')}</button>
       </div>
     </aside>
     <div class="workspace">
@@ -293,24 +280,25 @@ function adminPage() {
     ${state.overview.leadership.length ? `<section class="panel list-panel members"><div class="list-toolbar"><h2>Ban điều hành xứ đoàn</h2></div><dl class="leadership-list">${state.overview.leadership.map(({ position, name }) => `<div><dt>${escape(position)}</dt><dd>${escape(name)}</dd></div>`).join('')}</dl></section>` : ''}
     ${admin() ? `<section class="panel list-panel members"><div class="list-toolbar"><div><h2>Thành viên</h2><p>Cấp quyền tài khoản Google và phân công lớp.</p></div>${button('Cấp quyền', 'plus', 'member-new', 'primary')}</div>
       ${state.members.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Thành viên</th><th>Vai trò</th><th>Lớp phụ trách</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
-      <tbody>${state.members.map((member, index) => `<tr><th scope="row">${escape(member.name)}<small class="member-email">${escape(member.email)}</small></th><td>${roles[member.role]}</td>
+      <tbody>${state.members.map((member, index) => `<tr><th scope="row">${escape(member.name)}<small class="member-email">${escape(member.email)}</small></th><td>${roleLabel(member)}</td>
       <td>${escape(member.classes?.split(',').map((id) => classById(id)?.name).filter(Boolean).join(', ') || '—')}</td><td><button class="text-link" data-action="member-edit" data-key="${index}">Sửa quyền</button></td></tr>`).join('')}</tbody></table></div>` : empty('Chưa có thành viên.')}</section>` : ''}`;
 }
 
 function loginPage() {
   delete document.documentElement.dataset.theme;
+  const { classPreview, googleEnabled, staticDemo } = state.session;
   const error = new URLSearchParams(location.search).get('dang-nhap');
   const errors = { 'chua-cap-quyen': 'Tài khoản này chưa được xác thực hoặc cấp quyền. Hãy liên hệ quản trị viên giáo xứ.', 'thu-lai': 'Chưa hoàn tất đăng nhập. Vui lòng thử lại.' };
   const googleMark = `<svg class="google-mark" viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.24 5.48-4.76 7.18l7.73 6C44.42 38.04 46.98 31.86 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.41 14.41 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
-  const signIn = state.session.googleEnabled
+  const signIn = classPreview ? button('Mở lớp Thiếu 3', 'book', 'class-preview', 'primary') : googleEnabled
     ? `<a class="google-button" href="/auth/google">${googleMark}Đăng nhập bằng Google</a>`
     : `<button class="google-button" type="button" disabled>${googleMark}Đăng nhập bằng Google</button>`;
   app.innerHTML = `<main class="login"><div class="login-art" aria-hidden="true"></div>
     <section class="login-box" aria-labelledby="login-title"><div class="login-card"><div class="brand login-brand">${logo()}</div>
-    <h1 id="login-title">Đăng nhập</h1><p>Dùng tài khoản Google đã được Giáo xứ Jeanne d’Arc cấp quyền.</p>
+    <h1 id="login-title">${classPreview ? 'Xem thử lớp Thiếu 3' : 'Đăng nhập'}</h1><p>${staticDemo ? 'Xem lịch, điểm danh và nhập điểm với dữ liệu minh họa.' : classPreview ? 'Xem danh sách và thử điểm danh trong bản sao trên máy này.' : 'Dùng tài khoản Google đã được Giáo xứ Jeanne d’Arc cấp quyền.'}</p>
     ${signIn}
     ${errors[error] ? `<p role="alert" class="form-error">${errors[error]}</p>` : ''}
-    ${state.session.googleEnabled ? '' : '<p class="login-status">Đăng nhập Google đang chờ cấu hình.</p>'}</div></section></main>`;
+    ${classPreview || googleEnabled ? '' : '<p class="login-status">Đăng nhập Google đang chờ cấu hình.</p>'}</div></section></main>`;
 }
 
 function render() {
@@ -469,6 +457,7 @@ function memberDialog(member) {
     : field('Email tài khoản Google', 'email', '', { type: 'email', length: 254, required: true })}
     ${field('Tên hiển thị', 'name', member?.name, { required: true, length: 150 })}
     <label class="field"><span>Vai trò</span><span class="select-wrap"><select name="role">${Object.entries(roles).reverse().map(([key, label]) => `<option value="${key}" ${member?.role === key ? 'selected' : ''}>${label}</option>`).join('')}</select></span></label>
+    <label class="member-permission" ${member?.role === 'staff' ? '' : 'hidden'}><input type="checkbox" name="admin_access" ${member?.admin_access ? 'checked' : ''}>Cấp thêm quyền quản trị cho tài khoản này</label>
     <fieldset><legend>Lớp phụ trách</legend><div class="checkbox-grid">${state.overview.classes.map((cls) => `<label><input type="checkbox" name="classes" value="${cls.id}" ${classes.includes(cls.id) ? 'checked' : ''}>${escape(cls.name)}</label>`).join('')}</div></fieldset>`, 'Lưu quyền'));
 }
 
@@ -499,7 +488,7 @@ function accountDialog() {
   const fields = demo ? `<label class="field"><span>Vai trò dùng thử</span><span class="select-wrap"><select name="role">${demoRoles.map((key) => `<option value="${key}" ${key === user.role ? 'selected' : ''}>${roles[key]}</option>`).join('')}</select></span></label>` : '';
   const classNames = ownClasses().map((id) => classById(id)?.name).filter(Boolean);
   const summary = `<div class="account-summary">${personAvatar(user.name)}<div><strong>${escape(user.name)}</strong><p>${escape(user.email)}</p></div></div>
-    <p>${roles[user.role]}${classNames.length ? ` · ${escape(classNames.join(', '))}` : ''}</p>`;
+    <p>${roleLabel(user)}${classNames.length ? ` · ${escape(classNames.join(', '))}` : ''}</p>`;
   setDialog('Tài khoản', demo ? modalForm('demo', summary + fields, 'Đổi vai trò') : `<div class="modal-form">${summary}<div class="dialog-actions">${button('Đăng xuất', 'logout', 'logout', 'primary')}</div></div>`);
 }
 
@@ -532,6 +521,7 @@ async function submit(form) {
     message = 'Đã cập nhật tên lễ.';
   } else if (type === 'member') {
     values.classes = fields.getAll('classes');
+    values.admin_access = fields.has('admin_access');
     await api('members', options('PUT'));
     if (values.email.toLowerCase() === state.session.user.email) state.session = await api('session');
     message = 'Đã lưu quyền thành viên.';
@@ -571,7 +561,18 @@ document.addEventListener('click', async (event) => {
   if (!trigger) return;
   const { action, key, status } = trigger.dataset;
   try {
-    if (action === 'menu') {
+    if (action === 'class-preview') {
+      trigger.disabled = true;
+      try {
+        await api('class-preview', { method: 'POST' });
+        if (state.session.staticDemo) {
+          state.session = await api('session');
+          await loadOverview();
+          history.replaceState(null, '', '#hoc-sinh');
+          await readRoute(false);
+        } else location.replace('/?xem-thu=thieu-3#hoc-sinh');
+      } finally { trigger.disabled = false; }
+    } else if (action === 'menu') {
       state.sidebar = !state.sidebar;
       app.querySelector('.sidebar').classList.toggle('expanded', state.sidebar);
       app.querySelector('.mobile-scrim').classList.toggle('visible', state.sidebar);
@@ -591,7 +592,11 @@ document.addEventListener('click', async (event) => {
     else if (action === 'save-class') await saveClass(trigger);
     else if (action === 'logout' && leaveChanges()) {
       await api('logout', { method: 'POST' });
-      location.assign('/');
+      if (state.session.staticDemo) {
+        state.session = await api('session');
+        history.replaceState(null, '', '#');
+        render();
+      } else location.assign('/');
     } else if (action === 'status') {
       editRow(trigger, (row, rowEl, original) => {
         row.status = row.status === status ? null : status;
@@ -632,7 +637,9 @@ document.addEventListener('change', async (event) => {
     } else if (input.id === 'schedule-class') { state.scheduleClass = input.value; render(); }
     else if (input.id === 'schedule-year') { state.scheduleYear = input.value; render(); }
     else if (input.id === 'schedule-date' || input.id === 'attendance-date') await changeDate(input.id.split('-')[0], input.value);
-    else if (input.name === 'class_id' && input.closest('[data-form="lesson"]') && !dialog.querySelector('[name="previous"]')) {
+    else if (input.name === 'role' && input.closest('[data-form="member"]')) {
+      dialog.querySelector('.member-permission').hidden = input.value !== 'staff';
+    } else if (input.name === 'class_id' && input.closest('[data-form="lesson"]') && !dialog.querySelector('[name="previous"]')) {
       const teacher = dialog.querySelector('[name="teacher"]');
       if (teacher.value === teacher.dataset.suggested) {
         const names = classById(input.value)?.teachers || '';

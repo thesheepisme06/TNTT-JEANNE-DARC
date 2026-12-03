@@ -5,7 +5,8 @@ import { dateKey, sunday } from '../frontend/calendar.mjs';
 import { googleEmail } from './members.mjs';
 
 export const demo = process.argv.includes('--demo');
-const path = resolve(demo ? './data/demo.sqlite' : process.env.DATABASE_PATH || './data/parish.sqlite');
+export const classPreview = process.argv.includes('--class-preview');
+const path = resolve(classPreview ? './data/class-preview.sqlite' : demo ? './data/demo.sqlite' : process.env.DATABASE_PATH || './data/parish.sqlite');
 mkdirSync(dirname(path), { recursive: true });
 export const db = new DatabaseSync(path);
 db.exec(`
@@ -13,7 +14,8 @@ db.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA busy_timeout = 5000;
   CREATE TABLE IF NOT EXISTS classes (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, sector TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, google_id TEXT UNIQUE);
+  CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, google_id TEXT UNIQUE,
+    admin_access INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS assignments (
     email TEXT REFERENCES users(email) ON DELETE CASCADE, class_id TEXT REFERENCES classes(id), PRIMARY KEY(email,class_id)
   );
@@ -78,10 +80,14 @@ export function saveLesson(lesson) {
 
 const sectors = [['chi', 'Chiên Con', 1], ['au', 'Ấu', 3], ['thieu', 'Thiếu', 3], ['nghia', 'Nghĩa', 3], ['hiep', 'Hiệp', 2], ['du', 'Dự Trưởng', 1]];
 export const demoUsers = {
-  admin: 'minh.anh@example.test', board: 'ban.quan.tri@example.test', staff: 'hanh.chinh@example.test', teacher: 'gia.han@example.test',
+  admin: 'minh.anh@example.test', staff: 'hanh.chinh@example.test', teacher: 'gia.han@example.test',
 };
 
 transaction(() => {
+  if (!all('PRAGMA table_info(users)').some(({ name }) => name === 'admin_access')) {
+    db.exec('ALTER TABLE users ADD COLUMN admin_access INTEGER NOT NULL DEFAULT 0');
+  }
+  run("UPDATE users SET role='staff',admin_access=1 WHERE role='board'");
   if (!all('PRAGMA table_info(program_imports)').some(({ name }) => name === 'default_teacher')) {
     db.exec("ALTER TABLE program_imports ADD COLUMN default_teacher TEXT NOT NULL DEFAULT ''");
   }
@@ -90,6 +96,7 @@ transaction(() => {
       run('INSERT OR IGNORE INTO classes VALUES (?,?,?)', `${prefix}-${level}`, count === 1 ? sector : `${sector} ${level}`, sector);
     }
   }
+  if (classPreview) return;
   if (!demo) {
     for (const email of (process.env.ADMIN_EMAILS || '').split(',').map((value) => value.trim().toLowerCase()).filter(Boolean)) {
       if (!googleEmail(email)) throw new Error('ADMIN_EMAILS phải chứa các địa chỉ tài khoản Google hợp lệ.');
@@ -97,7 +104,6 @@ transaction(() => {
     }
     return;
   }
-  run('INSERT OR IGNORE INTO users(email,name,role) VALUES (?,?,?)', demoUsers.board, 'Ban quản trị', 'board');
   if (get("SELECT key FROM settings WHERE key='demo-seeded'")) return;
   run('INSERT INTO settings VALUES (?)', 'demo-seeded');
   for (const [email, name, role] of [[demoUsers.admin, 'Minh Anh', 'admin'], [demoUsers.staff, 'Bảo Ngọc', 'staff'], [demoUsers.teacher, 'Gia Hân', 'teacher'], ['hoang.nam@example.test', 'Hoàng Nam', 'teacher'], ['thao.vy@example.test', 'Thảo Vy', 'teacher']]) {

@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { demo, demoUsers, get, run } from './database.mjs';
+import { classPreview, demo, demoUsers, get, run } from './database.mjs';
 
-export const port = Number(process.env.PORT || 3000);
-export const origin = new URL(process.env.APP_ORIGIN || `http://localhost:${port}`).origin;
+export const port = classPreview ? 3001 : Number(process.env.PORT || 3000);
+export const origin = new URL((!classPreview && process.env.APP_ORIGIN) || `http://localhost:${port}`).origin;
 const callback = `${origin}/auth/google/callback`;
 const clientId = process.env.GOOGLE_CLIENT_ID;
 const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-export const googleEnabled = Boolean(clientId && clientSecret);
+export const googleEnabled = !classPreview && !demo && Boolean(clientId && clientSecret);
 if (googleEnabled && !demo && !origin.startsWith('https:') && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname)) {
   throw new Error('Dùng APP_ORIGIN HTTPS khi bật Google cho địa chỉ ngoài máy tính này.');
 }
@@ -15,6 +15,7 @@ const random = () => randomBytes(32).toString('base64url');
 const digest = (value) => createHash('sha256').update(value).digest('base64url');
 const cookies = (request) => Object.fromEntries((request.headers.cookie || '').split(/;\s*/).map((pair) => pair.split('=')));
 const cookie = (key, value, age) => `${key}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${secure}`;
+const sessionCookie = classPreview ? 'class_preview_session' : 'session';
 
 function redirect(response, destination, headers = {}) {
   response.writeHead(303, { Location: destination, ...headers });
@@ -25,11 +26,11 @@ export function currentUser(request) {
   const values = cookies(request);
   if (demo) {
     const role = Object.hasOwn(demoUsers, values.demo_role) ? values.demo_role : 'admin';
-    return get('SELECT email,name,role FROM users WHERE email=?', demoUsers[role]);
+    return get('SELECT email,name,role,admin_access FROM users WHERE email=?', demoUsers[role]);
   }
-  if (!values.session) return null;
-  return get(`SELECT users.email,users.name,users.role FROM sessions JOIN users USING(email)
-    WHERE token=? AND expires>?`, digest(values.session), Date.now());
+  if (!values[sessionCookie]) return null;
+  return get(`SELECT users.email,users.name,users.role,users.admin_access FROM sessions JOIN users USING(email)
+    WHERE token=? AND expires>?`, digest(values[sessionCookie]), Date.now());
 }
 
 export function setDemoRole(response, role) {
@@ -37,9 +38,17 @@ export function setDemoRole(response, role) {
 }
 
 export function logout(request, response) {
-  const token = cookies(request).session;
+  const token = cookies(request)[sessionCookie];
   if (token) run('DELETE FROM sessions WHERE token=?', digest(token));
-  response.setHeader('Set-Cookie', cookie('session', '', 0));
+  response.setHeader('Set-Cookie', cookie(sessionCookie, '', 0));
+}
+
+export function openSession(email) {
+  const session = random();
+  const duration = 8 * 60 * 60;
+  run('DELETE FROM sessions WHERE expires<=?', Date.now());
+  run('INSERT INTO sessions VALUES (?,?,?)', digest(session), email, Date.now() + duration * 1000);
+  return cookie(sessionCookie, session, duration);
 }
 
 export async function google(request, response, url) {
@@ -89,11 +98,7 @@ export async function google(request, response, url) {
     if (!run('UPDATE users SET google_id=? WHERE email=? AND (google_id IS NULL OR google_id=?)', profile.sub, email, profile.sub).changes) {
       return finish('chua-cap-quyen');
     }
-    const session = random();
-    const duration = 8 * 60 * 60;
-    run('DELETE FROM sessions WHERE expires<=?', Date.now());
-    run('INSERT INTO sessions VALUES (?,?,?)', digest(session), email, Date.now() + duration * 1000);
-    return redirect(response, '/', { 'Set-Cookie': [cleared, cookie('session', session, duration)] });
+    return redirect(response, '/', { 'Set-Cookie': [cleared, openSession(email)] });
   } catch {
     return finish('thu-lai');
   }

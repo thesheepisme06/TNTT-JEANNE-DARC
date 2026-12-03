@@ -7,11 +7,17 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env backend/server.mjs --demo",
+    "dev": "node --env-file-if-exists=.env backend/server.mjs --demo --next-port",
+    "demo": "node --env-file-if-exists=.env backend/server.mjs --demo",
+    "preview:class": "node backend/server.mjs --class-preview",
     "start": "node --env-file-if-exists=.env backend/server.mjs",
-    "import:parish": "node --env-file-if-exists=.env backend/import-parish.mjs"
+    "import:parish": "node --env-file-if-exists=.env backend/import-parish.mjs",
+    "build:demo": "node demo/build.mjs"
   },
   "dependencies": {
     "exceljs": "4.4.0"
+  },
+  "overrides": {
+    "exceljs": { "uuid": "11.1.1" }
   }
 }

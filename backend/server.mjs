@@ -1,15 +1,20 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { all, get, run, demo, demoUsers, saveLesson, transaction } from './database.mjs';
-import { currentUser, google, googleEnabled, logout, origin, port, setDemoRole } from './auth.mjs';
+import { all, get, run, classPreview, demo, demoUsers, saveLesson, transaction } from './database.mjs';
+import { currentUser, google, googleEnabled, logout, openSession, origin, port, setDemoRole } from './auth.mjs';
 import { excelType, parseWorkbook, template } from './workbook.mjs';
 import { canGrantAccess, googleEmail, memberRoles } from './members.mjs';
 import { dateKey, sunday } from '../frontend/calendar.mjs';
+
+const nextPort = demo && process.argv.includes('--next-port');
+const listenHost = classPreview || nextPort ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
+let requestOrigin = origin;
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
+  ['/api.mjs', ['api.mjs', 'text/javascript; charset=utf-8']],
   ['/icons.mjs', ['icons.mjs', 'text/javascript; charset=utf-8']],
   ['/calendar.mjs', ['calendar.mjs', 'text/javascript; charset=utf-8']],
   ['/advent.jpg', ['advent.jpg', 'image/jpeg']],
@@ -86,7 +91,14 @@ async function api(request, response, url) {
   const user = currentUser(request);
   if (user) user.teachingClasses = all(`SELECT a.class_id FROM assignments a JOIN classes c ON c.id=a.class_id
     WHERE a.email=? ORDER BY c.rowid`, user.email).map(({ class_id }) => class_id);
-  if (path === '/api/session' && method === 'GET') return json(response, { user, demo, googleEnabled, demoRoles: demo ? Object.keys(demoUsers) : [] });
+  if (path === '/api/session' && method === 'GET') return json(response, { user, demo, classPreview, googleEnabled, demoRoles: demo ? Object.keys(demoUsers) : [] });
+  if (path === '/api/class-preview' && method === 'POST' && classPreview) {
+    const teacher = get(`SELECT u.email FROM users u JOIN assignments a USING(email)
+      WHERE u.role='teacher' AND a.class_id='thieu-3'`);
+    if (!teacher) fail('Chưa nhập tài khoản và danh sách lớp Thiếu 3.', 404);
+    response.setHeader('Set-Cookie', openSession(teacher.email));
+    return json(response, { ok: true });
+  }
   if (path === '/api/demo-role' && method === 'POST' && demo) {
     const { role } = await body(request);
     if (!Object.hasOwn(demoUsers, role)) fail('Vai trò không hợp lệ.');
@@ -138,7 +150,7 @@ async function api(request, response, url) {
   const classRoute = /^\/api\/classes\/([a-z0-9-]+)(?:\/(attendance|scores))?$/.exec(path);
   if (classRoute) {
     const [, id, section] = classRoute;
-    if (user.role === 'staff' && !user.teachingClasses.includes(id)) fail('Bạn chưa được phân công đứng lớp này.', 403);
+    if (user.role === 'staff' && !canGrantAccess(user) && !user.teachingClasses.includes(id)) fail('Bạn chưa được phân công đứng lớp này.', 403);
     if (!ids.includes(id)) fail('Bạn chưa được phân công lớp này.', 403);
     if (!section && method === 'GET') {
       const date = validDate(url.searchParams.get('date'), true);
@@ -246,19 +258,21 @@ async function api(request, response, url) {
     return json(response, { count: lessons.length });
   }
   if (path === '/api/members') {
-    if (!canGrantAccess(user.role)) fail('Bạn cần quyền quản trị để cấp quyền thành viên.', 403);
-    if (method === 'GET') return json(response, all(`SELECT u.email,u.name,u.role,
+    if (!canGrantAccess(user)) fail('Bạn cần quyền quản trị để cấp quyền thành viên.', 403);
+    if (method === 'GET') return json(response, all(`SELECT u.email,u.name,u.role,u.admin_access,
       (SELECT group_concat(class_id) FROM assignments a WHERE a.email=u.email) AS classes FROM users u ORDER BY u.name`));
     if (method === 'PUT') {
       const data = await body(request);
       const email = clean(data.email, 254, true).toLowerCase();
       const name = clean(data.name, 150, true);
       const role = data.role;
+      const admin_access = role === 'staff' && data.admin_access === true ? 1 : 0;
       if (!googleEmail(email)) fail('Vui lòng nhập địa chỉ tài khoản Google.');
       if (!memberRoles.includes(role) || !Array.isArray(data.classes) || data.classes.some((id) => !ids.includes(id))) fail('Quyền hoặc lớp không hợp lệ.');
-      if (email === user.email && !canGrantAccess(role)) fail('Bạn không thể hạ quyền tài khoản đang đăng nhập.');
+      if (email === user.email && !canGrantAccess({ role, admin_access })) fail('Bạn không thể hạ quyền tài khoản đang đăng nhập.');
       transaction(() => {
-        run(`INSERT INTO users(email,name,role) VALUES (?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role`, email, name, role);
+        run(`INSERT INTO users(email,name,role,admin_access) VALUES (?,?,?,?)
+          ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role,admin_access=excluded.admin_access`, email, name, role, admin_access);
         run('DELETE FROM assignments WHERE email=?', email);
         for (const id of new Set(data.classes)) run('INSERT INTO assignments VALUES (?,?)', email, id);
       });
@@ -268,18 +282,19 @@ async function api(request, response, url) {
   fail('Không tìm thấy chức năng.', 404);
 }
 
-createServer(async (request, response) => {
+const server = createServer(async (request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('X-Frame-Options', 'DENY');
   response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try {
-    const url = new URL(request.url, origin);
+    if (classPreview && request.headers.host !== new URL(origin).host) fail('Mở bản xem thử từ localhost:3001.', 403);
+    const url = new URL(request.url, requestOrigin);
     const path = url.pathname;
     if (['POST', 'PUT', 'DELETE'].includes(request.method)) {
       const localOrigin = demo && request.headers['sec-fetch-site'] === 'same-origin';
-      if (request.headers.origin !== origin && !localOrigin) fail('Yêu cầu không đến từ trang quản lý.', 403);
+      if (request.headers.origin !== requestOrigin && !localOrigin) fail('Yêu cầu không đến từ trang quản lý.', 403);
     }
     if (path.startsWith('/api/')) return await api(request, response, url);
     if (request.method === 'GET' && ['/auth/google', '/auth/google/callback'].includes(path)) return await google(request, response, url);
@@ -294,6 +309,27 @@ createServer(async (request, response) => {
     if (!response.headersSent) json(response, { error: error instanceof RequestError ? error.message : 'Có lỗi khi xử lý yêu cầu.' }, error.status || 500);
     else response.end();
   }
-}).listen(port, process.env.HOST || '127.0.0.1', () => {
-  console.log(`${demo ? 'Bản dùng thử' : 'Hệ thống'} TNTT Jeanne d’Arc · ${origin}`);
 });
+
+function listen(candidate) {
+  requestOrigin = nextPort ? `http://localhost:${candidate}` : origin;
+  server.listen(candidate, listenHost);
+}
+
+let candidate = port;
+server.on('error', (error) => {
+  if (error.code === 'EADDRINUSE') {
+    if (nextPort && candidate < Math.min(port + 10, 65535)) {
+      console.log(`Cổng ${candidate} đang bận. Đang thử cổng ${candidate + 1}.`);
+      listen(++candidate);
+      return;
+    }
+    console.error(`Cổng ${candidate} đang bận. Hãy mở app đang chạy hoặc dừng tiến trình dùng cổng này trước khi chạy lại.`);
+  } else console.error(`Không khởi động được máy chủ: ${error.message}`);
+  process.exitCode = 1;
+});
+server.once('listening', () => {
+  if (nextPort) requestOrigin = `http://localhost:${server.address().port}`;
+  console.log(`${classPreview ? 'Xem thử Thiếu 3 cục bộ' : demo ? 'Bản dùng thử' : 'Hệ thống'} TNTT Jeanne d’Arc · ${requestOrigin}`);
+});
+listen(candidate);

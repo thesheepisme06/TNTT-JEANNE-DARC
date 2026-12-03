@@ -1,14 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import ExcelJS from 'exceljs';
-import { all, demo, demoUsers, get, run, saveLesson, transaction } from './database.mjs';
+import { all, classPreview, demo, demoUsers, get, run, saveLesson, transaction } from './database.mjs';
 import { googleEmail, memberRoles } from './members.mjs';
 
 const { values: options } = parseArgs({ options: {
   program: { type: 'string' }, roster: { type: 'string' }, accounts: { type: 'string' }, demo: { type: 'boolean' },
+  students: { type: 'string' }, 'class-preview': { type: 'boolean' },
 } });
 if (!options.program || !options.roster) throw new Error('Hãy truyền đường dẫn tệp --program và --roster.');
-if (demo && options.accounts) throw new Error('Tệp tài khoản chỉ dùng cho cơ sở dữ liệu chính.');
+if (demo && (options.accounts || options.students || classPreview)) throw new Error('Bản demo mẫu dùng dữ liệu giả lập.');
+if (classPreview && (options.students !== 'thieu-3' || !options.accounts)) throw new Error('Bản xem thử cục bộ cần --students thieu-3 và tệp --accounts.');
 
 const classes = new Map([
   ['chien con', 'chi-1'], ['au 1', 'au-1'], ['au 2', 'au-2'], ['au 3', 'au-3'],
@@ -102,6 +104,28 @@ function leadership(teams) {
   ];
 }
 
+function readStudentNames(book, classId) {
+  const sheet = book.worksheets.find((item) => {
+    const label = key(item.name);
+    return classes.get(label === 'chien' ? 'chien con' : label) === classId;
+  });
+  if (!sheet) throw new Error(`Không tìm thấy trang danh sách lớp ${classId}.`);
+  const header = Array.from({ length: 15 }, (_, index) => sheet.getRow(index + 1))
+    .find((row) => key(text(row.getCell(1))) === 'stt' && key(text(row.getCell(3))).startsWith('ho va ten'));
+  if (!header) throw new Error('Không tìm thấy cột họ và tên trong danh sách lớp.');
+  const names = [];
+  sheet.eachRow((row, index) => {
+    if (index <= header.number || !/^\d+$/.test(text(row.getCell(1)))) return;
+    const lastAndMiddle = row.getCell(3);
+    const first = row.getCell(4);
+    const name = [text(lastAndMiddle), first.isMerged && first.master.address === lastAndMiddle.address ? '' : text(first)]
+      .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    if (name) names.push(name);
+  });
+  if (!names.length) throw new Error(`Danh sách lớp ${classId} chưa có học sinh.`);
+  return names;
+}
+
 function loadAccounts(path) {
   if (!path) return [];
   const accounts = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
@@ -109,6 +133,7 @@ function loadAccounts(path) {
   if (!Array.isArray(accounts) || accounts.some((item) => !item || typeof item.email !== 'string' ||
     item.email !== item.email.toLowerCase() || !googleEmail(item.email) || typeof item.name !== 'string' ||
     !item.name.trim() || !memberRoles.includes(item.role) || !Array.isArray(item.classes) ||
+    (item.admin_access !== undefined && typeof item.admin_access !== 'boolean') ||
     item.classes.some((id) => !allowedClasses.has(id)))) throw new Error('Tệp tài khoản có email, vai trò hoặc lớp không hợp lệ.');
   if (new Set(accounts.map(({ email }) => email)).size !== accounts.length) throw new Error('Tệp tài khoản có email bị trùng.');
   return accounts;
@@ -118,7 +143,12 @@ const [programBook, rosterBook] = await Promise.all([readWorkbook(options.progra
 const program = readProgram(programBook);
 const teams = readTeachingTeams(rosterBook, program.columns);
 const leaders = leadership(teams);
-const accounts = loadAccounts(options.accounts);
+const configuredAccounts = loadAccounts(options.accounts);
+const accounts = classPreview ? configuredAccounts.filter(({ role, classes }) => role === 'teacher' && classes.length === 1 && classes[0] === 'thieu-3') : configuredAccounts;
+if (classPreview && accounts.length !== 1) throw new Error('Tệp tài khoản xem thử cần đúng một huynh trưởng chỉ phụ trách Thiếu 3.');
+const students = options.students ? readStudentNames(rosterBook, options.students) : [];
+
+let added = 0;
 
 transaction(() => {
   run("UPDATE classes SET name='Hiệp' WHERE id='hiep-1'");
@@ -146,11 +176,27 @@ transaction(() => {
       ON CONFLICT(class_id,date,number) DO UPDATE SET label=excluded.label,default_teacher=excluded.default_teacher`,
       ...fields, lesson.label, team);
   }
-  for (const { email, name, role, classes: classIds } of accounts) {
-    run(`INSERT INTO users(email,name,role) VALUES (?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role`, email, name, role);
+  for (const { email, name, role, admin_access, classes: classIds } of accounts) {
+    run(`INSERT INTO users(email,name,role,admin_access) VALUES (?,?,?,?) ON CONFLICT(email) DO UPDATE SET
+      name=excluded.name,role=excluded.role,admin_access=excluded.admin_access`, email, name, role, role === 'staff' && admin_access ? 1 : 0);
     run('DELETE FROM assignments WHERE email=?', email);
     for (const id of new Set(classIds)) run('INSERT INTO assignments VALUES (?,?)', email, id);
   }
+  if (options.students) {
+    const present = new Map();
+    const nameKey = (name) => name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+    for (const { name } of all('SELECT name FROM students WHERE class_id=?', options.students)) {
+      const key = nameKey(name);
+      present.set(key, (present.get(key) || 0) + 1);
+    }
+    for (const name of students) {
+      const key = nameKey(name);
+      const matches = present.get(key) || 0;
+      if (matches) present.set(key, matches - 1);
+      else added += run('INSERT INTO students(name,class_id) VALUES (?,?)', name, options.students).changes;
+    }
+  }
 });
 
-console.log(`Đã cập nhật ${program.lessons.length} mục lịch trên ${program.dates.size} ngày, ${teams.size} nhóm phụ trách, ${leaders.length} chức vụ và ${accounts.length} tài khoản (${demo ? 'dùng thử' : 'cơ sở dữ liệu chính'}).`);
+console.log(`Đã cập nhật ${program.lessons.length} mục lịch trên ${program.dates.size} ngày, ${teams.size} nhóm phụ trách, ${leaders.length} chức vụ và ${accounts.length} tài khoản (${classPreview ? 'xem thử Thiếu 3' : demo ? 'dùng thử' : 'cơ sở dữ liệu chính'}).`);
+if (options.students) console.log(`Đã đọc ${students.length} học sinh lớp ${options.students}, thêm ${added} hồ sơ mới.`);

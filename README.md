@@ -2,7 +2,7 @@
 
 Web app tiếng Việt cho máy tính và trình duyệt trên Android, iPhone. Mã giao diện nằm trong `frontend/`, máy chủ Node.js và cơ sở dữ liệu SQLite nằm trong `backend/`.
 
-## Mở bản dùng thử
+## Mở ứng dụng và xem thử
 
 Cài Node.js 24 trở lên. Từ thư mục dự án, chạy trên PowerShell:
 
@@ -11,9 +11,11 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Mở <http://localhost:3000>. Bản dùng thử mở với vai trò quản trị viên. Bấm ảnh đại diện để đổi sang **Ban quản trị và Ban hành chính**, **Ban hành chính** hoặc **Huynh trưởng**. Dữ liệu dùng thử lưu trong `data/demo.sqlite`.
+Mở địa chỉ `localhost` in trong terminal để vào thẳng bản demo. Cổng mặc định là 3000. Nếu cổng đang bận, `dev` tự thử các cổng kế tiếp và in địa chỉ đã mở. Bản này dùng danh sách học sinh mẫu và cho phép thử điểm danh, nhập điểm, xem lịch giáo lý.
 
-Để thử trên điện thoại cùng Wi-Fi, đặt `HOST=0.0.0.0` và `APP_ORIGIN=http://<địa-chỉ-IP-máy-tính>:3000` trong `.env`, chạy lại rồi mở địa chỉ đó trên điện thoại. Máy tính cần cho phép kết nối đến cổng 3000 từ mạng nội bộ.
+Chạy `npm.cmd run build:demo` để tạo `dist/demo/index.html`. Mở tệp bằng trình duyệt hoặc đưa thư mục `dist/demo` lên máy chủ tĩnh. Bản HTML vào ngay lớp Thiếu 3 mẫu và lưu điểm danh, điểm kiểm tra trong trình duyệt đang dùng.
+
+Chạy `npm.cmd run preview:class` rồi mở <http://localhost:3001> để xem danh sách Thiếu 3 đã nhập bằng bản sao trên máy này. Bản xem thử lớp chỉ nghe kết nối localhost. Để mở trang đăng nhập Google, chạy `npm.cmd start` sau khi dừng tiến trình đang dùng cổng đã cấu hình. Nút đăng nhập bật khi có cấu hình OAuth trong `.env`.
 
 ## Thiết lập cho giáo xứ
 
@@ -24,20 +26,24 @@ Mở <http://localhost:3000>. Bản dùng thử mở với vai trò quản trị
 
 | Vai trò | Quyền trong ứng dụng |
 | --- | --- |
-| Quản trị viên, Cha, Ban quản trị và Ban hành chính | Cấp quyền thành viên, phân công lớp, quản lý học sinh và lịch, điểm danh và nhập điểm tất cả lớp |
-| Ban hành chính | Thêm học sinh, tạo và nhập lịch giáo lý, cập nhật tên lễ, điểm danh và nhập điểm lớp mình đứng nếu có |
+| Quản trị viên, Cha | Cấp quyền thành viên, phân công lớp, quản lý học sinh và lịch, điểm danh và nhập điểm tất cả lớp |
+| Ban hành chính | Thêm học sinh, tạo và nhập lịch giáo lý, cập nhật tên lễ, điểm danh và nhập điểm lớp mình đứng nếu có. Có thể cấp thêm quyền quản trị trực tiếp cho từng tài khoản. |
 | Huynh trưởng | Tìm học sinh, xem lịch, điểm danh theo Chúa nhật và nhập 5 cột điểm của các lớp được phân công |
 
 ## Nhập dữ liệu giáo xứ năm học 2026–2027
 
-Lệnh sau đọc **Chương trình học** theo từng cột lớp và **Sổ chủ nhiệm** theo từng trang lớp. Phần nhập từ sổ gồm tên huynh trưởng và chức vụ xứ đoàn. Lịch được nhập vào SQLite, bao gồm các hoạt động chung ghi trong ô gộp. Các tệp trong `data/` được Git bỏ qua.
+Lệnh sau đọc **Chương trình học** theo từng cột lớp và **Sổ chủ nhiệm** theo từng trang lớp. Phần nhập từ sổ gồm tên huynh trưởng, chức vụ xứ đoàn và họ tên học sinh của lớp chỉ định bằng `--students`. Lịch được nhập vào SQLite, bao gồm các hoạt động chung ghi trong ô gộp. Các tệp trong `data/` được Git bỏ qua.
 
 ```powershell
-npm.cmd run import:parish -- --program "$env:USERPROFILE\Downloads\Chương trình học 2026-2027.xlsx" --roster "$env:USERPROFILE\Downloads\SỔ CHỦ NHIỆM 2026-2027.xlsx" --accounts data/accounts.local.json
-npm.cmd run import:parish -- --program "$env:USERPROFILE\Downloads\Chương trình học 2026-2027.xlsx" --roster "$env:USERPROFILE\Downloads\SỔ CHỦ NHIỆM 2026-2027.xlsx" --demo
+npm.cmd run import:parish -- --program "$env:USERPROFILE\Downloads\Chương trình học 2026-2027.xlsx" --roster "$env:USERPROFILE\Downloads\SỔ CHỦ NHIỆM 2026-2027.xlsx" --students thieu-3 --accounts data/accounts.local.json
+npm.cmd run import:parish -- --program "$env:USERPROFILE\Downloads\Chương trình học 2026-2027.xlsx" --roster "$env:USERPROFILE\Downloads\SỔ CHỦ NHIỆM 2026-2027.xlsx" --students thieu-3 --accounts data/accounts.local.json --class-preview
 ```
 
-`--accounts` là tùy chọn để nhập quyền từ tệp JSON riêng. Mỗi mục gồm `email`, `name`, `role` và `classes` (ví dụ `["thieu-3"]` cho lớp Thiếu 3). Khi chuyển máy, sao lưu cơ sở dữ liệu chính hoặc chạy lại lệnh với các tệp nguồn và tệp quyền tương ứng.
+`--accounts` là tùy chọn để nhập quyền từ tệp JSON riêng. Mỗi mục gồm `email`, `name`, `role` và `classes` (ví dụ `["thieu-3"]` cho lớp Thiếu 3). Với Ban hành chính, có thể dùng `"admin_access": true` để cấp thêm quyền quản trị. Khi chuyển máy, sao lưu cơ sở dữ liệu chính hoặc chạy lại lệnh với các tệp nguồn và tệp quyền tương ứng.
+
+## Gửi Cha xem qua mạng
+
+Để gửi đường dẫn dùng từ bất kỳ máy nào, triển khai ứng dụng Node.js lên máy chủ có HTTPS. Nếu chỉ xem giao diện, có thể chạy `npm.cmd run demo` với cơ sở dữ liệu giả lập tạo mới trên máy chủ. Để Cha xem hồ sơ thật, chạy `npm.cmd start`, dùng ổ lưu SQLite riêng, cấu hình Google OAuth với tên miền HTTPS và cấp quyền cho tài khoản Google của Cha. Khi triển khai, đặt `HOST=0.0.0.0` và `APP_ORIGIN` bằng URL HTTPS được cấp.
 
 ## Sử dụng
 
