@@ -14,6 +14,7 @@ export const assessments = (id) => all('SELECT * FROM academic_assessments WHERE
 export const sessions = (id) => all('SELECT * FROM academic_sessions WHERE class_id=? ORDER BY held_on,slot', id);
 export const listAssignments = (id) => all(`SELECT u.email,u.name FROM academic_teachers a JOIN users u USING(email)
   WHERE a.class_id=? ORDER BY u.name`, id);
+export const listDirectory = (id) => all('SELECT name FROM academic_class_directory WHERE class_id=? ORDER BY position', id).map(({ name }) => name);
 export const latestPolicy = (id) => get('SELECT * FROM academic_policies WHERE class_id=? ORDER BY revision DESC LIMIT 1', id);
 export const listYears = () => all('SELECT * FROM academic_years ORDER BY starts_on DESC');
 export const listSectors = () => all('SELECT * FROM academic_sectors ORDER BY name');
@@ -39,8 +40,8 @@ export const hasAttendanceFrom = (enrollment, day) => get(`SELECT 1 FROM academi
   WHERE a.enrollment_id=? AND a.status IS NOT NULL AND s.held_on>=?`, enrollment, day);
 export const findSession = (key, cls) => get('SELECT * FROM academic_sessions WHERE id=? AND class_id=?', key, cls);
 export const sessionHasAttendance = (key) => get('SELECT 1 FROM academic_attendance WHERE session_id=? AND status IS NOT NULL', key);
-export const addSession = (cls, day, slot, title, state) => insertId('INSERT INTO academic_sessions(class_id,held_on,slot,title,state) VALUES(?,?,?,?,?)', cls, day, slot, title, state);
-export const editSession = (key, day, slot, title, state) => run('UPDATE academic_sessions SET held_on=?,slot=?,title=?,state=?,version=version+1 WHERE id=?', day, slot, title, state, key);
+export const addSession = (cls, day, slot, title, state, notes) => insertId('INSERT INTO academic_sessions(class_id,held_on,slot,title,state,notes) VALUES(?,?,?,?,?,?)', cls, day, slot, title, state, notes);
+export const editSession = (key, day, slot, title, state, notes) => run('UPDATE academic_sessions SET held_on=?,slot=?,title=?,state=?,notes=?,version=version+1 WHERE id=?', day, slot, title, state, notes, key);
 export const findAssessment = (key, cls) => get('SELECT * FROM academic_assessments WHERE id=? AND class_id=?', key, cls);
 export const assessmentHasMarks = (key) => get('SELECT 1 FROM academic_marks WHERE assessment_id=? AND points IS NOT NULL', key);
 export const addAssessment = (cls, title, position, max) => insertId('INSERT INTO academic_assessments(class_id,title,position,max_points) VALUES(?,?,?,?)', cls, title, position, max);

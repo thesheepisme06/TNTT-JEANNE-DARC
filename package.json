@@ -9,10 +9,12 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env backend/server.mjs --demo --next-port",
     "dev:academic": "node --env-file-if-exists=.env backend/server.mjs --academic-demo --next-port",
+    "dev:academic-review": "node --env-file-if-exists=.env backend/server.mjs --parish-review --next-port",
     "demo": "node --env-file-if-exists=.env backend/server.mjs --demo",
     "preview:class": "node backend/server.mjs --class-preview",
     "start": "node --env-file-if-exists=.env backend/server.mjs",
     "import:parish": "node --env-file-if-exists=.env backend/import-parish.mjs",
+    "import:academic-review": "node backend/academic/import-workbooks.mjs --parish-review",
     "build:demo": "node demo/build.mjs",
     "db:migrate-legacy": "node --env-file-if-exists=.env backend/academic/import-legacy.mjs",
     "db:backup": "node backend/academic/backup.mjs backup",

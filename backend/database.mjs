@@ -5,10 +5,11 @@ import { dateKey, sunday } from '../frontend/calendar.mjs';
 import { googleEmail } from './members.mjs';
 import { migrateAcademic } from './academic/migrations.mjs';
 
-export const academicDemo = process.argv.includes('--academic-demo');
+export const parishReview = process.argv.includes('--parish-review');
+export const academicDemo = parishReview || process.argv.includes('--academic-demo');
 export const demo = academicDemo || process.argv.includes('--demo');
 export const classPreview = process.argv.includes('--class-preview');
-const path = resolve(academicDemo ? './data/academic-demo.sqlite' : classPreview ? './data/class-preview.sqlite' : demo ? './data/demo.sqlite' : process.env.DATABASE_PATH || './data/parish.sqlite');
+const path = resolve(parishReview ? './data/parish-review.sqlite' : academicDemo ? './data/academic-demo.sqlite' : classPreview ? './data/class-preview.sqlite' : demo ? './data/demo.sqlite' : process.env.DATABASE_PATH || './data/parish.sqlite');
 mkdirSync(dirname(path), { recursive: true });
 export const db = new DatabaseSync(path);
 db.exec(`
@@ -103,7 +104,7 @@ transaction(() => {
       run('INSERT OR IGNORE INTO classes VALUES (?,?,?)', `${prefix}-${level}`, count === 1 ? sector : `${sector} ${level}`, sector);
     }
   }
-  if (classPreview) return;
+  if (classPreview || parishReview) return;
   if (!demo) {
     for (const email of (process.env.ADMIN_EMAILS || '').split(',').map((value) => value.trim().toLowerCase()).filter(Boolean)) {
       if (!googleEmail(email)) throw new Error('ADMIN_EMAILS phải chứa các địa chỉ tài khoản Google hợp lệ.');

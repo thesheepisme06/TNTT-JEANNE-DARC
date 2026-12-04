@@ -48,7 +48,8 @@ test('academic HTTP, permissions, immutable history, reports, audit, and backup/
   assert.equal(existing.years.length,2);
   const own=await json(teacher,'academic');
   assert.equal(own.classes.length,1);
-  const other=existing.classes.find(({id})=>id!==own.classes[0].id);
+  assert.equal(own.classes[0].name,'Thiếu 3');
+  const other=existing.classes.find(({id,name})=>id!==own.classes[0].id && name!=='Chiên Con');
   await json(teacher,`academic/classes/${other.id}`,'GET',undefined,403);
   const visible=await json(office,`academic/classes/${other.id}`);
   assert.equal(visible.assessments.length,0);

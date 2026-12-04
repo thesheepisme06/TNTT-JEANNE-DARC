@@ -1,4 +1,5 @@
 import { api } from './api.mjs';
+import { today } from './calendar.mjs';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 const request = (path = '', method, json) => api(`academic${path}`, { method, json });
@@ -23,7 +24,8 @@ export async function mountAcademic(root) {
     state.report = null;
     if (!detail?.permissions.teach && ['marks','policy','report'].includes(state.tab)) state.tab = 'roster';
     if (detail && !detail.sessions.some(({ id }) => id === state.sessionId)) {
-      state.sessionId = detail.sessions.findLast(({ state }) => state === 'held')?.id || detail.sessions[0]?.id;
+      state.sessionId = detail.sessions.findLast(({ state }) => state === 'held')?.id ||
+        detail.sessions.find(({ held_on, state }) => held_on >= today() && state !== 'cancelled')?.id || detail.sessions[0]?.id;
     }
     if (state.tab === 'report' && detail?.permissions.teach) state.report = await request(`/report?year=${state.year}&class=${state.classId}`);
     Object.assign(preference, { year: state.year, classId: state.classId, tab: state.tab });
@@ -58,13 +60,13 @@ export async function mountAcademic(root) {
   }
 
   function rosterView() {
-    const { cls, permissions, roster, teachers } = detail;
+    const { cls, permissions, roster, teachers, directory } = detail;
     const editor = permissions.office && !cls.closed ? section('Ghi danh hoặc chuyển lớp',
       form('person-search', field('Tìm hồ sơ để lấy mã', input('q')), 'Tìm') +
       (state.people.length ? `<ul>${state.people.map((p) => `<li>#${p.id} · ${esc(p.name)}</li>`).join('')}</ul>` : '') +
       form('enroll', field('Tên nếu tạo hồ sơ mới', input('name')) + field('Mã hồ sơ có sẵn', input('person_id','','number','min="1"')) +
         field('Ngày vào lớp', input('joined_on', cls.starts_on, 'date','required')) + '<label><input name="transfer" type="checkbox"> Chuyển từ lớp khác trong năm</label>', 'Ghi danh')) : '';
-    return `${editor}${section('Phân công giáo lý viên',
+    return `${editor}${directory?.length ? `<section class="panel study-section"><h2>Huynh trưởng theo sổ</h2><p>${directory.map(esc).join(', ')}</p></section>` : ''}${section('Phân công quyền giáo lý viên',
       `<p>${teachers.map((u) => esc(u.name)).join(', ') || 'Chưa phân công'}</p>` + (permissions.admin && !cls.closed ?
         form('teachers', field('Email tài khoản', input('email','','email','required')) + field('Thao tác', select('enabled', [['true','Thêm'],['false','Gỡ']])), 'Lưu phân công') : ''))}
       <div class="panel table-scroll"><table class="data-table"><thead><tr><th>Mã</th><th>Thiếu nhi</th><th>Vào lớp</th><th>Rời lớp</th><th></th></tr></thead><tbody>
@@ -86,12 +88,15 @@ export async function mountAcademic(root) {
     const editable = permissions.teach && !cls.closed && selected?.state === 'held';
     const fields = (existing) => field('Ngày', input('held_on',existing?.held_on || cls.starts_on,'date','required')) +
       field('Buổi số trong ngày', input('slot',existing?.slot || 1,'number','min="1" max="20" required')) + field('Tên buổi', input('title',existing?.title,'text','required')) +
+      field('Ghi chú', `<textarea name="notes" rows="2" maxlength="5000">${esc(existing?.notes)}</textarea>`) +
       field('Trạng thái', select('state', [['planned','Dự kiến'],['held','Đã diễn ra'],['cancelled','Đã hủy']], existing?.state));
     const rows = selected && permissions.teach ? roster.filter((e) => e.joined_on <= selected.held_on && (!e.ended_on || e.ended_on > selected.held_on)).map((entry) => {
       const record = attendance.find((a) => a.session_id === selected.id && a.enrollment_id === entry.id);
       return `<tr data-enrollment="${entry.id}" data-version="${record?.version || 0}"><td>${esc(entry.display_name)}</td><td>${editable ? select('status', statusNames, record?.status || '') : statusNames.find(([key]) => key === (record?.status || ''))[1]}</td><td>${editable ? input('reason', record?.reason || '', 'text', 'maxlength="500" aria-label="Lý do vắng"') : esc(record?.reason)}</td></tr>`;
     }).join('') : '';
     return `<div class="study-row">${field('Chọn buổi', select('study-session', sessions.map((s) => [s.id, `${s.held_on} · ${s.slot} · ${s.title} · ${({planned:'Dự kiến',held:'Đã diễn ra',cancelled:'Đã hủy'})[s.state]}`]), state.sessionId))}</div>
+      ${selected ? `<div class="panel study-section"><strong>${esc(selected.title)}</strong>${selected.notes ? `<p>${esc(selected.notes)}</p>` : ''}
+      ${detail.directory?.length ? `<p class="muted">Huynh trưởng phụ trách lớp · ${detail.directory.map(esc).join(', ')}</p>` : ''}</div>` : ''}
       ${permissions.office && !cls.closed ? section('Thêm hoặc sửa buổi', form('session-new', fields(), 'Thêm buổi') + (selected ? form('session-edit', fields(selected), 'Lưu buổi đang chọn') : '')) : ''}
       ${rows ? `<form data-study-form="attendance-save"><div class="panel table-scroll"><table class="data-table"><thead><tr><th>Thiếu nhi</th><th>Trạng thái</th><th>Lý do vắng</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${editable ? '<button type="submit" class="btn primary">Lưu điểm danh</button>' : ''}</form>` : '<p>Chọn buổi có học sinh trong phạm vi quyền của bạn.</p>'}`;

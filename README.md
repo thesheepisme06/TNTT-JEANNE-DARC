@@ -24,7 +24,7 @@ npm.cmd ci
 npm.cmd run dev:academic
 ```
 
-Mở địa chỉ in trong terminal và chọn tài khoản mẫu **Quản trị viên**, **Ban hành chính** hoặc **Giáo lý viên**. Màn hình **Hồ sơ giáo lý** dùng `data/academic-demo.sqlite`, có 150 thiếu nhi, hai năm, 40 buổi và sáu cột điểm mỗi lớp. Bản thử chỉ nghe trên localhost. Mục **Quản trị → Thành viên** cấp hoặc khóa tài khoản. Mục **Hồ sơ giáo lý → Thiếu nhi → Phân công giáo lý viên** cấp quyền lớp theo năm.
+Mở địa chỉ in trong terminal và chọn **Cha Nghĩa** (Quản trị viên mẫu), **Anh Nhân** (Ban hành chính mẫu) hoặc **Anh Khôi** (Giáo lý viên lớp Thiếu 3). Màn hình **Hồ sơ giáo lý** dùng `data/academic-demo.sqlite`, có 150 thiếu nhi, hai năm, 40 buổi và sáu cột điểm mỗi lớp. Bản thử chỉ nghe trên localhost. Mục **Quản trị → Thành viên** cấp hoặc khóa tài khoản. Mục **Hồ sơ giáo lý → Thiếu nhi → Phân công quyền giáo lý viên** cấp quyền lớp theo năm.
 
 - **Thiếu nhi** có mã hồ sơ ổn định. Dùng mã đó để ghi danh sang năm mới hoặc chọn chuyển lớp trong năm. Mục **Lịch sử** hiển thị từng lần ghi danh. Năm đã khóa cho phép xem lịch sử và báo cáo.
 - **Buổi và điểm danh** nhận nhiều buổi trong cùng ngày. Ban hành chính hoặc quản trị viên đặt buổi thành **Đã diễn ra** trước khi giáo lý viên ghi nhận. Vắng cần lý do. Phiên bản từng ô giúp phát hiện người khác vừa lưu cùng ô. Tải lại và đối chiếu trước khi nhập lại.
@@ -33,6 +33,15 @@ Mở địa chỉ in trong terminal và chọn tài khoản mẫu **Quản trị
 - **Nhật ký** dành cho quản trị viên, ghi nhận người dùng, thời điểm và loại thao tác. Sửa dữ liệu và ghi nhật ký dùng cùng một giao dịch. Nhật ký của giao diện hiển thị tối đa 150 mục gần nhất.
 
 Chạy `npm.cmd test` và `npm.cmd run test:load` để kiểm tra nghiệp vụ và tải 20/50 phiên đồng thời. Xem [kế hoạch phát triển và hướng chuyển PostgreSQL](DEVELOPMENT_PLAN.md).
+
+### Bản xem thử từ Sổ chủ nhiệm và Chương trình học
+
+```powershell
+npm.cmd run import:academic-review -- --program "$env:USERPROFILE\Downloads\Chương trình học 2026-2027.xlsx" --roster "$env:USERPROFILE\Downloads\SỔ CHỦ NHIỆM 2026-2027.xlsx"
+npm.cmd run dev:academic-review
+```
+
+Bản xem này dùng `data/parish-review.sqlite`, nghe trên `localhost` và có cùng ba tài khoản thử. Họ tên thiếu nhi, danh sách huynh trưởng và chương trình học đến từ Excel. Điểm và chuyên cần có thể thử trong bản sao sau khi cấu hình cột điểm hoặc xác nhận buổi đã diễn ra. Thư mục `data/` được Git bỏ qua. Mở **Hồ sơ giáo lý → Buổi và điểm danh** để xem nội dung buổi. Bản GitHub Pages lấy dữ liệu từ `demo/api.mjs`.
 
 ### Sao lưu và nhập dữ liệu cũ
 

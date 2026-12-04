@@ -67,7 +67,7 @@ export function classDetail(user, classId) {
   const policy = teaching ? repo.latestPolicy(cls.id) : null;
   const records = teaching ? repo.classRecords(cls.id) : { attendance: [], marks: [] };
   return { cls, roster: repo.enrollments(cls.id), sessions: repo.sessions(cls.id), assessments: teaching ? repo.assessments(cls.id) : [],
-    teachers: repo.listAssignments(cls.id), policy: policy ? { revision: policy.revision, definition: JSON.parse(policy.definition) } : null,
+    teachers: repo.listAssignments(cls.id), directory: repo.listDirectory(cls.id), policy: policy ? { revision: policy.revision, definition: JSON.parse(policy.definition) } : null,
     ...records, permissions: { teach: teaching, office: isOffice(user), admin: canGrantAccess(user) } };
 }
 
@@ -161,11 +161,12 @@ function enroll(user, cls, input) {
 function session(user, cls, input) {
   requireOffice(user);
   const day = classDate(input.held_on, cls);
-  const title = text(input.title);
+  const title = text(input.title, 1000);
+  const notes = input.notes === undefined ? undefined : input.notes === '' ? '' : text(input.notes, 5000);
   const slot = input.slot;
   demand(Number.isInteger(slot) && slot >= 1 && slot <= 20 && ['planned', 'held', 'cancelled'].includes(input.state), 'Buổi hoặc trạng thái không hợp lệ.');
   if (input.id == null) {
-    const key = repo.addSession(cls.id, day, slot, title, input.state);
+    const key = repo.addSession(cls.id, day, slot, title, input.state, notes ?? '');
     audit(user, 'session.create', key, cls);
     return { id: key };
   }
@@ -175,7 +176,7 @@ function session(user, cls, input) {
   if (day !== previous.held_on || input.state !== 'held') {
     demand(!repo.sessionHasAttendance(previous.id), 'Buổi đã có điểm danh. Hãy điều chỉnh các bản ghi trước khi đổi ngày hoặc hủy.', 409);
   }
-  repo.editSession(previous.id, day, slot, title, input.state);
+  repo.editSession(previous.id, day, slot, title, input.state, notes ?? previous.notes);
   audit(user, 'session.update', previous.id, cls, { before: previous.state, after: input.state });
   return { id: previous.id };
 }

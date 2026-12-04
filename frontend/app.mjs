@@ -80,21 +80,21 @@ function refreshNoticesIndicator() {
 function shell(content) {
   const [page = 'tong-quan'] = state.route;
   const current = nav.find(([id]) => id === page) ?? nav[0];
-  const { user, demo, classPreview, staticDemo, academic, academicDemo } = state.session;
-  const preferredClass = page === 'lop' && ownClasses().includes(state.route[1]) ? state.route[1] : ownClasses()[0];
+  const { user, demo, classPreview, staticDemo, academic, academicDemo, parishReview } = state.session;
+  const preferredClass = page === 'lop' && ownClasses().includes(state.route[1]) ? state.route[1] : ownClasses()[0] || user.academicSector;
   document.documentElement.dataset.theme = preferredClass ? tone(preferredClass) : 'leadership';
   app.innerHTML = `<div class="layout">
     <button class="mobile-scrim ${state.sidebar ? 'visible' : ''}" data-action="menu" aria-label="Đóng trình đơn"></button>
     <aside class="sidebar ${state.sidebar ? 'expanded' : ''}" aria-label="Điều hướng">
-      <a href="#tong-quan" class="brand" aria-label="TNTT Jeanne d’Arc · Trang chủ">${logo()}</a>
+      <a href="${parishReview ? '#giao-ly' : '#tong-quan'}" class="brand" aria-label="TNTT Jeanne d’Arc · Trang chủ">${logo()}</a>
       <nav class="nav-list" aria-label="Quản lý giáo lý">
         <p class="nav-label">QUẢN LÝ GIÁO LÝ</p>
-        ${nav.slice(0, 4).map(([id, symbol, label]) => navLink(id, symbol, label, page)).join('')}
+        ${parishReview ? '' : nav.slice(0, 4).map(([id, symbol, label]) => navLink(id, symbol, label, page)).join('')}
         ${academic ? navLink(...nav[5], page) : ''}
         ${manage() ? `<p class="nav-label secondary-label">HỆ THỐNG</p>${navLink(...nav[4], page)}` : ''}
       </nav>
       <div class="sidebar-bottom">
-        ${demo || classPreview || academicDemo ? `<div class="demo-label"><span></span>${classPreview && !staticDemo ? 'Xem thử cục bộ' : 'Dữ liệu dùng thử'}</div>` : ''}
+        ${demo || classPreview || academicDemo ? `<div class="demo-label"><span></span>${parishReview ? 'Sổ chủ nhiệm · Cục bộ' : classPreview && !staticDemo ? 'Xem thử cục bộ' : 'Dữ liệu dùng thử'}</div>` : ''}
         <button class="account" data-action="account">${personAvatar(user.name)}<span><strong>${escape(user.name)}</strong><small>${roleLabel(user)}</small></span>${icon('down')}</button>
       </div>
     </aside>
@@ -273,13 +273,13 @@ function schedulePage() {
 
 function adminPage() {
   return `${intro('Quản trị', 'Quản lý danh sách học sinh, chương trình giáo lý và quyền truy cập.')}
-    <div class="admin-grid">
+    ${state.session.parishReview ? link('Mở hồ sơ theo năm giáo lý', 'book', '#giao-ly') : `<div class="admin-grid">
       <article class="panel admin-card">${tile('users', 'green')}<h2>Ghi danh học sinh</h2><p>Thêm học sinh vào lớp và thông báo cho huynh trưởng phụ trách.</p>${button('Thêm học sinh', 'plus', 'student', 'primary')}</article>
       <article class="panel admin-card">${tile('book')}<h2>Chương trình giáo lý</h2><p>Nhập lịch học cả năm bằng Excel hoặc sửa từng buổi trong lịch.</p>${button('Nhập lịch Excel', 'upload', 'import')}</article>
       <article class="panel admin-card">${tile('cross', 'gold')}<h2>Lịch phụng vụ</h2><p>Cập nhật tên lễ cho Chúa nhật để hiển thị trên trang chủ.</p>${button('Cập nhật tên lễ', 'edit', 'feast')}</article>
-    </div>
+    </div>`}
     ${state.overview.leadership.length ? `<section class="panel list-panel members"><div class="list-toolbar"><h2>Ban điều hành xứ đoàn</h2></div><dl class="leadership-list">${state.overview.leadership.map(({ position, name }) => `<div><dt>${escape(position)}</dt><dd>${escape(name)}</dd></div>`).join('')}</dl></section>` : ''}
-    ${admin() ? `<section class="panel list-panel members"><div class="list-toolbar"><div><h2>Thành viên</h2><p>Cấp quyền tài khoản Google và phân công lớp.</p></div>${button('Cấp quyền', 'plus', 'member-new', 'primary')}</div>
+    ${admin() ? `<section class="panel list-panel members"><div class="list-toolbar"><div><h2>Thành viên</h2><p>${state.session.parishReview ? 'Quyền tài khoản thử. Phân công lớp theo năm trong Hồ sơ giáo lý.' : 'Cấp quyền tài khoản Google và phân công lớp.'}</p></div>${state.session.parishReview ? '' : button('Cấp quyền', 'plus', 'member-new', 'primary')}</div>
       ${state.members.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Thành viên</th><th>Vai trò</th><th>Lớp phụ trách</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
       <tbody>${state.members.map((member, index) => `<tr><th scope="row">${escape(member.name)}<small class="member-email">${escape(member.email)}</small></th><td>${roleLabel(member)}</td>
       <td>${escape(member.classes?.split(',').map((id) => classById(id)?.name).filter(Boolean).join(', ') || '—')}</td><td><button class="text-link" data-action="member-edit" data-key="${index}">Sửa quyền</button></td></tr>`).join('')}</tbody></table></div>` : empty('Chưa có thành viên.')}</section>` : ''}`;
@@ -287,20 +287,19 @@ function adminPage() {
 
 function loginPage() {
   delete document.documentElement.dataset.theme;
-  const { classPreview, googleEnabled, staticDemo, academicDemo } = state.session;
+  const { classPreview, googleEnabled, staticDemo, academicDemo, parishReview, academicAccounts } = state.session;
   const error = new URLSearchParams(location.search).get('dang-nhap');
   const errors = { 'chua-cap-quyen': 'Tài khoản này chưa được xác thực hoặc cấp quyền. Hãy liên hệ quản trị viên giáo xứ.', 'thu-lai': 'Chưa hoàn tất đăng nhập. Vui lòng thử lại.' };
   const googleMark = `<svg class="google-mark" viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.24 5.48-4.76 7.18l7.73 6C44.42 38.04 46.98 31.86 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.41 14.41 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
-  const signIn = academicDemo ? `<form data-form="academic-login" class="modal-form"><label class="field">Tài khoản giả lập
-      <select name="email"><option value="minh.anh@example.test">Quản trị viên mẫu</option>
-      <option value="hanh.chinh@example.test">Ban hành chính mẫu</option><option value="glv01@example.test">Giáo lý viên mẫu</option></select></label>
+  const signIn = academicDemo ? `<form data-form="academic-login" class="modal-form"><label class="field">Tài khoản thử
+      <select name="email">${academicAccounts.map(({ email, label }) => `<option value="${escape(email)}">${escape(label)}</option>`).join('')}</select></label>
       <button type="submit" class="btn primary">Vào bản thử localhost</button><p class="form-error" role="alert" hidden></p></form>`
     : classPreview ? button('Mở lớp Thiếu 3', 'book', 'class-preview', 'primary') : googleEnabled
     ? `<a class="google-button" href="/auth/google">${googleMark}Đăng nhập bằng Google</a>`
     : `<button class="google-button" type="button" disabled>${googleMark}Đăng nhập bằng Google</button>`;
   app.innerHTML = `<main class="login"><div class="login-art" aria-hidden="true"></div>
     <section class="login-box" aria-labelledby="login-title"><div class="login-card"><div class="brand login-brand">${logo()}</div>
-    <h1 id="login-title">${classPreview ? 'Xem thử lớp Thiếu 3' : 'Đăng nhập'}</h1><p>${academicDemo ? 'Thử nghiệp vụ theo năm với dữ liệu giả lập.' : staticDemo ? 'Xem lịch, điểm danh và nhập điểm với dữ liệu minh họa.' : classPreview ? 'Xem danh sách và thử điểm danh trong bản sao trên máy này.' : 'Dùng tài khoản Google đã được Giáo xứ Jeanne d’Arc cấp quyền.'}</p>
+    <h1 id="login-title">${classPreview ? 'Xem thử lớp Thiếu 3' : 'Đăng nhập'}</h1><p>${parishReview ? 'Bản xem cục bộ từ sổ chủ nhiệm và chương trình học.' : academicDemo ? 'Thử nghiệp vụ theo năm với dữ liệu giả lập.' : staticDemo ? 'Xem lịch, điểm danh và nhập điểm với dữ liệu minh họa.' : classPreview ? 'Xem danh sách và thử điểm danh trong bản sao trên máy này.' : 'Dùng tài khoản Google đã được Giáo xứ Jeanne d’Arc cấp quyền.'}</p>
     ${signIn}
     ${errors[error] ? `<p role="alert" class="form-error">${errors[error]}</p>` : ''}
     ${academicDemo || classPreview || googleEnabled ? '' : '<p class="login-status">Đăng nhập Google đang chờ cấu hình.</p>'}</div></section></main>`;
@@ -348,9 +347,10 @@ async function readRoute(guard = true) {
   const previous = state.route;
   let next = location.hash.slice(1).split('/').filter(Boolean);
   if (!next.length && state.session.academicDemo && state.session.user) next = ['giao-ly'];
+  if (state.session.parishReview && state.session.user && !['giao-ly', 'quan-tri'].includes(next[0])) next = ['giao-ly'];
   if (state.session.user && !manage() && next[0] === 'quan-tri') {
-    next = ['tong-quan'];
-    history.replaceState(null, '', '#tong-quan');
+    next = [state.session.parishReview ? 'giao-ly' : 'tong-quan'];
+    history.replaceState(null, '', `#${next[0]}`);
   }
   if (guard && previous.join('/') !== next.join('/') && !leaveChanges()) {
     history.replaceState(null, '', `#${previous.join('/')}`);

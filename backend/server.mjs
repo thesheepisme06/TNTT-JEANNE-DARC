@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { all, get, run, academicDemo, classPreview, demo, demoUsers, saveLesson, transaction } from './database.mjs';
+import { all, get, run, academicDemo, classPreview, demo, demoUsers, parishReview, saveLesson, transaction } from './database.mjs';
 import { currentUser, google, googleEnabled, logout, openSession, origin, port, setDemoRole } from './auth.mjs';
 import { excelType, parseWorkbook, template } from './workbook.mjs';
 import { canGrantAccess, googleEmail, memberRoles } from './members.mjs';
@@ -9,11 +9,12 @@ import { academicHttp } from './academic/http.mjs';
 import { AcademicError } from './academic/service.mjs';
 import { writeAudit } from './academic/repository.mjs';
 import { seedAcademic } from './academic/seed.mjs';
+import { academicAccounts } from './academic/fixtures.mjs';
 
 const nextPort = demo && process.argv.includes('--next-port');
 const listenHost = classPreview || academicDemo || nextPort ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
 let requestOrigin = origin;
-if (academicDemo) seedAcademic();
+if (academicDemo && !parishReview) seedAcademic();
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -97,11 +98,16 @@ async function api(request, response, url) {
   const user = currentUser(request);
   if (user) user.teachingClasses = all(`SELECT a.class_id FROM assignments a JOIN classes c ON c.id=a.class_id
     WHERE a.email=? ORDER BY c.rowid`, user.email).map(({ class_id }) => class_id);
+  if (user && academicDemo) user.academicSector = get(`SELECT c.sector_code FROM academic_teachers a
+    JOIN academic_classes c ON c.id=a.class_id JOIN academic_years y ON y.id=c.year_id
+    WHERE a.email=? ORDER BY y.closed,y.starts_on DESC,c.id LIMIT 1`, user.email)?.sector_code;
   if (path === '/api/session' && method === 'GET') return json(response, { user, demo: demo && !academicDemo, classPreview, googleEnabled,
-    academic: !classPreview, academicDemo, demoRoles: demo && !academicDemo ? Object.keys(demoUsers) : [] });
+    academic: !classPreview, academicDemo, parishReview, academicAccounts: academicDemo ? academicAccounts.map(({ email, label }) => ({ email, label })) : [],
+    demoRoles: demo && !academicDemo ? Object.keys(demoUsers) : [] });
   if (path === '/api/academic-demo/login' && method === 'POST' && academicDemo) {
     const { email } = await body(request);
-    if (typeof email !== 'string' || !email.endsWith('@example.test') || !get('SELECT 1 FROM users WHERE email=? AND enabled=1', email)) fail('Tài khoản giả lập không hợp lệ.', 401);
+    const allowed = parishReview ? academicAccounts.some((account) => account.email === email) : typeof email === 'string' && email.endsWith('@example.test');
+    if (!allowed || !get('SELECT 1 FROM users WHERE email=? AND enabled=1', email)) fail('Tài khoản thử không hợp lệ hoặc dữ liệu chưa được nhập.', 401);
     response.setHeader('Set-Cookie', openSession(email));
     return json(response, { ok: true });
   }
@@ -313,7 +319,7 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Frame-Options', 'DENY');
   response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try {
-    if (classPreview && request.headers.host !== new URL(origin).host) fail('Mở bản xem thử từ localhost:3001.', 403);
+    if ((classPreview || parishReview) && request.headers.host !== new URL(requestOrigin).host) fail(`Mở bản xem thử trực tiếp từ ${requestOrigin}.`, 403);
     const url = new URL(request.url, requestOrigin);
     const path = url.pathname;
     if (['POST', 'PUT', 'DELETE'].includes(request.method)) {
@@ -355,6 +361,6 @@ server.on('error', (error) => {
 });
 server.once('listening', () => {
   if (nextPort) requestOrigin = `http://localhost:${server.address().port}`;
-  console.log(`${academicDemo ? 'Hồ sơ giáo lý giả lập' : classPreview ? 'Xem thử Thiếu 3 cục bộ' : demo ? 'Bản dùng thử' : 'Hệ thống'} TNTT Jeanne d’Arc · ${requestOrigin}`);
+  console.log(`${parishReview ? 'Hồ sơ sổ chủ nhiệm cục bộ' : academicDemo ? 'Hồ sơ giáo lý giả lập' : classPreview ? 'Xem thử Thiếu 3 cục bộ' : demo ? 'Bản dùng thử' : 'Hệ thống'} TNTT Jeanne d’Arc · ${requestOrigin}`);
 });
 listen(candidate);

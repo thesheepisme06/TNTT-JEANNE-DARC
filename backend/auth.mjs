@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { academicDemo, classPreview, demo, demoUsers, get, run } from './database.mjs';
+import { academicDemo, classPreview, demo, demoUsers, get, parishReview, run } from './database.mjs';
 
 export const port = classPreview ? 3001 : Number(process.env.PORT || 3000);
 export const origin = new URL((!classPreview && process.env.APP_ORIGIN) || `http://localhost:${port}`).origin;
@@ -15,7 +15,7 @@ const random = () => randomBytes(32).toString('base64url');
 const digest = (value) => createHash('sha256').update(value).digest('base64url');
 const cookies = (request) => Object.fromEntries((request.headers.cookie || '').split(/;\s*/).map((pair) => pair.split('=')));
 const cookie = (key, value, age) => `${key}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${secure}`;
-const sessionCookie = classPreview ? 'class_preview_session' : academicDemo ? 'academic_demo_session' : 'session';
+const sessionCookie = classPreview ? 'class_preview_session' : parishReview ? 'parish_review_session' : academicDemo ? 'academic_demo_session' : 'session';
 
 function redirect(response, destination, headers = {}) {
   response.writeHead(303, { Location: destination, ...headers });

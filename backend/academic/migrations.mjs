@@ -82,6 +82,18 @@ BEGIN SELECT RAISE(ABORT,'academic attendance empty cell cannot have a reason');
 CREATE TRIGGER academic_attendance_reason_update BEFORE UPDATE ON academic_attendance
 WHEN NEW.status IS NULL AND NEW.reason<>''
 BEGIN SELECT RAISE(ABORT,'academic attendance empty cell cannot have a reason'); END;
+`, String.raw`
+ALTER TABLE academic_classes ADD COLUMN source_code TEXT;
+CREATE UNIQUE INDEX academic_classes_workbook_source ON academic_classes(year_id,source_code) WHERE source_code IS NOT NULL;
+ALTER TABLE academic_sessions ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE academic_sessions ADD COLUMN source_title TEXT;
+ALTER TABLE academic_sessions ADD COLUMN source_notes TEXT;
+ALTER TABLE academic_sessions ADD COLUMN source_key TEXT;
+CREATE UNIQUE INDEX academic_sessions_workbook_source ON academic_sessions(class_id,source_key) WHERE source_key IS NOT NULL;
+CREATE TABLE academic_class_directory (
+  class_id INTEGER NOT NULL REFERENCES academic_classes(id), name TEXT NOT NULL, position INTEGER NOT NULL,
+  PRIMARY KEY(class_id,name)
+);
 `];
 
 export function migrateAcademic(db, transaction) {
