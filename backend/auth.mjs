@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { classPreview, demo, demoUsers, get, run } from './database.mjs';
+import { academicDemo, classPreview, demo, demoUsers, get, run } from './database.mjs';
 
 export const port = classPreview ? 3001 : Number(process.env.PORT || 3000);
 export const origin = new URL((!classPreview && process.env.APP_ORIGIN) || `http://localhost:${port}`).origin;
@@ -15,7 +15,7 @@ const random = () => randomBytes(32).toString('base64url');
 const digest = (value) => createHash('sha256').update(value).digest('base64url');
 const cookies = (request) => Object.fromEntries((request.headers.cookie || '').split(/;\s*/).map((pair) => pair.split('=')));
 const cookie = (key, value, age) => `${key}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${secure}`;
-const sessionCookie = classPreview ? 'class_preview_session' : 'session';
+const sessionCookie = classPreview ? 'class_preview_session' : academicDemo ? 'academic_demo_session' : 'session';
 
 function redirect(response, destination, headers = {}) {
   response.writeHead(303, { Location: destination, ...headers });
@@ -24,13 +24,13 @@ function redirect(response, destination, headers = {}) {
 
 export function currentUser(request) {
   const values = cookies(request);
-  if (demo) {
+  if (demo && !academicDemo) {
     const role = Object.hasOwn(demoUsers, values.demo_role) ? values.demo_role : 'admin';
-    return get('SELECT email,name,role,admin_access FROM users WHERE email=?', demoUsers[role]);
+    return get('SELECT email,name,role,admin_access FROM users WHERE email=? AND enabled=1', demoUsers[role]);
   }
   if (!values[sessionCookie]) return null;
   return get(`SELECT users.email,users.name,users.role,users.admin_access FROM sessions JOIN users USING(email)
-    WHERE token=? AND expires>?`, digest(values[sessionCookie]), Date.now());
+    WHERE token=? AND expires>? AND users.enabled=1`, digest(values[sessionCookie]), Date.now());
 }
 
 export function setDemoRole(response, role) {
@@ -84,7 +84,7 @@ export async function google(request, response, url) {
     if (!identity.ok) return finish('thu-lai');
     const profile = await identity.json();
     const email = profile.email?.toLowerCase();
-    const user = email && get('SELECT 1 FROM users WHERE email=?', email);
+    const user = email && get('SELECT 1 FROM users WHERE email=? AND enabled=1', email);
     if (!user || profile.email_verified !== true || !profile.sub) return finish('chua-cap-quyen');
     if (!email.endsWith('@gmail.com')) {
       // This ID token comes directly from Google's token endpoint in our code exchange.
@@ -95,7 +95,7 @@ export async function google(request, response, url) {
         !['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss) ||
         !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000) return finish('chua-cap-quyen');
     }
-    if (!run('UPDATE users SET google_id=? WHERE email=? AND (google_id IS NULL OR google_id=?)', profile.sub, email, profile.sub).changes) {
+    if (!run('UPDATE users SET google_id=? WHERE email=? AND enabled=1 AND (google_id IS NULL OR google_id=?)', profile.sub, email, profile.sub).changes) {
       return finish('chua-cap-quyen');
     }
     return redirect(response, '/', { 'Set-Cookie': [cleared, openSession(email)] });

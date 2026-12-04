@@ -17,6 +17,34 @@ Chạy `npm.cmd run build:demo` để tạo `dist/demo/index.html`. Mở tệp b
 
 Chạy `npm.cmd run preview:class` rồi mở <http://localhost:3001> để xem danh sách Thiếu 3 đã nhập bằng bản sao trên máy này. Bản xem thử lớp chỉ nghe kết nối localhost. Để mở trang đăng nhập Google, chạy `npm.cmd start` sau khi dừng tiến trình đang dùng cổng đã cấu hình. Nút đăng nhập bật khi có cấu hình OAuth trong `.env`.
 
+## Kiểm tra nghiệp vụ nhiều năm trên localhost
+
+```powershell
+npm.cmd ci
+npm.cmd run dev:academic
+```
+
+Mở địa chỉ in trong terminal và chọn tài khoản mẫu **Quản trị viên**, **Ban hành chính** hoặc **Giáo lý viên**. Màn hình **Hồ sơ giáo lý** dùng `data/academic-demo.sqlite`, có 150 thiếu nhi, hai năm, 40 buổi và sáu cột điểm mỗi lớp. Bản thử chỉ nghe trên localhost. Mục **Quản trị → Thành viên** cấp hoặc khóa tài khoản. Mục **Hồ sơ giáo lý → Thiếu nhi → Phân công giáo lý viên** cấp quyền lớp theo năm.
+
+- **Thiếu nhi** có mã hồ sơ ổn định. Dùng mã đó để ghi danh sang năm mới hoặc chọn chuyển lớp trong năm. Mục **Lịch sử** hiển thị từng lần ghi danh. Năm đã khóa cho phép xem lịch sử và báo cáo.
+- **Buổi và điểm danh** nhận nhiều buổi trong cùng ngày. Ban hành chính hoặc quản trị viên đặt buổi thành **Đã diễn ra** trước khi giáo lý viên ghi nhận. Vắng cần lý do. Phiên bản từng ô giúp phát hiện người khác vừa lưu cùng ô. Tải lại và đối chiếu trước khi nhập lại.
+- **Điểm kiểm tra** cho quản trị viên thêm hoặc sửa cột và thang điểm theo lớp. **Xét lên lớp** lưu phiên bản chính sách riêng. Hỗ trợ trung bình trọng số, nhỏ nhất hoặc lớn nhất và các nhóm điều kiện `all` / `any`. Điểm quy đổi về thang 10. Các giá trị mặc định trong seed là ví dụ để thử.
+- **Báo cáo** xuất Excel và PDF theo thiếu nhi, lớp, ngành hoặc năm trong phạm vi được phân công. Excel có trang tổng hợp, điểm và lịch sử chuyên cần. PDF nhóm dùng bản tổng hợp, PDF cá nhân có chi tiết. Nếu máy thiếu phông chữ, đặt `PDF_FONT_PATH` tới tệp TrueType hỗ trợ tiếng Việt.
+- **Nhật ký** dành cho quản trị viên, ghi nhận người dùng, thời điểm và loại thao tác. Sửa dữ liệu và ghi nhật ký dùng cùng một giao dịch. Nhật ký của giao diện hiển thị tối đa 150 mục gần nhất.
+
+Chạy `npm.cmd test` và `npm.cmd run test:load` để kiểm tra nghiệp vụ và tải 20/50 phiên đồng thời. Xem [kế hoạch phát triển và hướng chuyển PostgreSQL](DEVELOPMENT_PLAN.md).
+
+### Sao lưu và nhập dữ liệu cũ
+
+Sao lưu SQLite bằng lệnh quản trị. Phục hồi tạo tệp đích mới và xóa phiên đăng nhập khỏi bản phục hồi:
+
+```powershell
+npm.cmd run db:backup -- data/parish.sqlite data/backups/parish-snapshot.sqlite
+npm.cmd run db:restore -- data/backups/parish-snapshot.sqlite data/parish-restore-test.sqlite
+```
+
+Để kiểm tra chuyển đổi, đặt `DATABASE_PATH` trỏ đến bản phục hồi rồi chạy `npm.cmd run db:migrate-legacy -- --year 2026`. Xem thống kê đã nhập, ngoài phạm vi năm và điểm danh mơ hồ. Thêm `--include-scores` khi đã xác nhận toàn bộ điểm JSON cũ thuộc năm chỉ định. Lệnh ghi biên nhận một lần và giữ nguyên các bảng cũ. Sau khi nhập, các thay đổi ghi danh, điểm và điểm danh thực hiện trong **Hồ sơ giáo lý**. Hãy đối chiếu bản sao trước khi chuyển cơ sở dữ liệu chính.
+
 ## Thiết lập cho giáo xứ
 
 1. Sao chép `.env.example` thành `.env`. Đặt `APP_ORIGIN` bằng địa chỉ truy cập thực tế. Khi triển khai cho nhiều thiết bị, dùng tên miền HTTPS và lưu cơ sở dữ liệu trên ổ đĩa bền vững của máy chủ.

@@ -80,6 +80,16 @@ button:disabled { cursor: default; opacity: .55; }
 .mobile-menu, .mobile-scrim { display: none; }
 .workspace { min-width: 0; }
 .main { max-width: 1570px; margin: 0 auto; padding: 32px clamp(22px, 3vw, 45px) 44px; }
+.study-section { padding: 14px; margin-bottom: 12px; }
+.study-section summary { cursor: pointer; font-weight: 700; }
+.study-row, .study-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.study-form { padding: 9px 0; }
+.study-form .field, .study-row .field { min-width: 130px; }
+.study-form textarea { width: min(440px, 75vw); }
+.academic select { min-width: 0; max-width: 100%; padding: 7px; }
+.academic .study-score { width: 66px; padding: 6px; }
+.academic [data-study-form$='-save'] > .btn { margin-top: 10px; }
+.academic li { margin-bottom: 7px; }
 
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 24px; }
 .page-heading h1 { color: #2c2335; font-size: clamp(1.8rem, 2.6vw, 2.36rem); line-height: 1.17; letter-spacing: -.042em; font-weight: 700; }

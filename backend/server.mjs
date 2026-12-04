@@ -1,20 +1,26 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { all, get, run, classPreview, demo, demoUsers, saveLesson, transaction } from './database.mjs';
+import { all, get, run, academicDemo, classPreview, demo, demoUsers, saveLesson, transaction } from './database.mjs';
 import { currentUser, google, googleEnabled, logout, openSession, origin, port, setDemoRole } from './auth.mjs';
 import { excelType, parseWorkbook, template } from './workbook.mjs';
 import { canGrantAccess, googleEmail, memberRoles } from './members.mjs';
 import { dateKey, sunday } from '../frontend/calendar.mjs';
+import { academicHttp } from './academic/http.mjs';
+import { AcademicError } from './academic/service.mjs';
+import { writeAudit } from './academic/repository.mjs';
+import { seedAcademic } from './academic/seed.mjs';
 
 const nextPort = demo && process.argv.includes('--next-port');
-const listenHost = classPreview || nextPort ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
+const listenHost = classPreview || academicDemo || nextPort ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
 let requestOrigin = origin;
+if (academicDemo) seedAcademic();
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
   ['/api.mjs', ['api.mjs', 'text/javascript; charset=utf-8']],
+  ['/academic.mjs', ['academic.mjs', 'text/javascript; charset=utf-8']],
   ['/icons.mjs', ['icons.mjs', 'text/javascript; charset=utf-8']],
   ['/calendar.mjs', ['calendar.mjs', 'text/javascript; charset=utf-8']],
   ['/advent.jpg', ['advent.jpg', 'image/jpeg']],
@@ -91,7 +97,14 @@ async function api(request, response, url) {
   const user = currentUser(request);
   if (user) user.teachingClasses = all(`SELECT a.class_id FROM assignments a JOIN classes c ON c.id=a.class_id
     WHERE a.email=? ORDER BY c.rowid`, user.email).map(({ class_id }) => class_id);
-  if (path === '/api/session' && method === 'GET') return json(response, { user, demo, classPreview, googleEnabled, demoRoles: demo ? Object.keys(demoUsers) : [] });
+  if (path === '/api/session' && method === 'GET') return json(response, { user, demo: demo && !academicDemo, classPreview, googleEnabled,
+    academic: !classPreview, academicDemo, demoRoles: demo && !academicDemo ? Object.keys(demoUsers) : [] });
+  if (path === '/api/academic-demo/login' && method === 'POST' && academicDemo) {
+    const { email } = await body(request);
+    if (typeof email !== 'string' || !email.endsWith('@example.test') || !get('SELECT 1 FROM users WHERE email=? AND enabled=1', email)) fail('Tài khoản giả lập không hợp lệ.', 401);
+    response.setHeader('Set-Cookie', openSession(email));
+    return json(response, { ok: true });
+  }
   if (path === '/api/class-preview' && method === 'POST' && classPreview) {
     const teacher = get(`SELECT u.email FROM users u JOIN assignments a USING(email)
       WHERE u.role='teacher' AND a.class_id='thieu-3'`);
@@ -99,13 +112,19 @@ async function api(request, response, url) {
     response.setHeader('Set-Cookie', openSession(teacher.email));
     return json(response, { ok: true });
   }
-  if (path === '/api/demo-role' && method === 'POST' && demo) {
+  if (path === '/api/demo-role' && method === 'POST' && demo && !academicDemo) {
     const { role } = await body(request);
     if (!Object.hasOwn(demoUsers, role)) fail('Vai trò không hợp lệ.');
     setDemoRole(response, role);
     return json(response, { ok: true });
   }
   if (!user) fail('Vui lòng đăng nhập.', 401);
+  if (!classPreview && (path === '/api/academic' || path.startsWith('/api/academic/'))) return academicHttp(request, response, url, user, body, json);
+  if (!demo && !classPreview && ((method === 'POST' && path === '/api/students') ||
+    (method === 'PUT' && /^\/api\/classes\/[a-z0-9-]+\/(attendance|scores)$/.test(path))) &&
+    get("SELECT 1 FROM academic_legacy_imports WHERE source='legacy-v1'")) {
+    fail('Dữ liệu cũ đã được lưu làm lịch sử. Hãy ghi thay đổi trong mục Hồ sơ giáo lý.', 409);
+  }
   if (path === '/api/logout' && method === 'POST') {
     logout(request, response);
     return json(response, { ok: true });
@@ -259,7 +278,7 @@ async function api(request, response, url) {
   }
   if (path === '/api/members') {
     if (!canGrantAccess(user)) fail('Bạn cần quyền quản trị để cấp quyền thành viên.', 403);
-    if (method === 'GET') return json(response, all(`SELECT u.email,u.name,u.role,u.admin_access,
+    if (method === 'GET') return json(response, all(`SELECT u.email,u.name,u.role,u.admin_access,u.enabled,
       (SELECT group_concat(class_id) FROM assignments a WHERE a.email=u.email) AS classes FROM users u ORDER BY u.name`));
     if (method === 'PUT') {
       const data = await body(request);
@@ -267,14 +286,19 @@ async function api(request, response, url) {
       const name = clean(data.name, 150, true);
       const role = data.role;
       const admin_access = role === 'staff' && data.admin_access === true ? 1 : 0;
+      if (data.enabled !== undefined && typeof data.enabled !== 'boolean') fail('Trạng thái tài khoản không hợp lệ.');
       if (!googleEmail(email)) fail('Vui lòng nhập địa chỉ tài khoản Google.');
       if (!memberRoles.includes(role) || !Array.isArray(data.classes) || data.classes.some((id) => !ids.includes(id))) fail('Quyền hoặc lớp không hợp lệ.');
-      if (email === user.email && !canGrantAccess({ role, admin_access })) fail('Bạn không thể hạ quyền tài khoản đang đăng nhập.');
+      if (email === user.email && (data.enabled === false || !canGrantAccess({ role, admin_access }))) fail('Bạn không thể hạ quyền hoặc khóa tài khoản đang đăng nhập.');
       transaction(() => {
+        const enabled = Number(data.enabled ?? Boolean(get('SELECT enabled FROM users WHERE email=?', email)?.enabled ?? 1));
         run(`INSERT INTO users(email,name,role,admin_access) VALUES (?,?,?,?)
           ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role,admin_access=excluded.admin_access`, email, name, role, admin_access);
+        run('UPDATE users SET enabled=? WHERE email=?', enabled, email);
+        if (!enabled) run('DELETE FROM sessions WHERE email=?', email);
         run('DELETE FROM assignments WHERE email=?', email);
         for (const id of new Set(data.classes)) run('INSERT INTO assignments VALUES (?,?)', email, id);
+        writeAudit(user.email, 'account.update', email, { detail: { role, enabled, admin_access } });
       });
       return json(response, { ok: true });
     }
@@ -305,8 +329,9 @@ const server = createServer(async (request, response) => {
     response.writeHead(200, { 'Content-Type': type });
     response.end(request.method === 'HEAD' ? undefined : bytes);
   } catch (error) {
-    if (!(error instanceof RequestError)) console.error(error);
-    if (!response.headersSent) json(response, { error: error instanceof RequestError ? error.message : 'Có lỗi khi xử lý yêu cầu.' }, error.status || 500);
+    const expected = error instanceof RequestError || error instanceof AcademicError;
+    if (!expected) console.error(error);
+    if (!response.headersSent) json(response, { error: expected ? error.message : 'Có lỗi khi xử lý yêu cầu.' }, expected ? error.status : 500);
     else response.end();
   }
 });
@@ -330,6 +355,6 @@ server.on('error', (error) => {
 });
 server.once('listening', () => {
   if (nextPort) requestOrigin = `http://localhost:${server.address().port}`;
-  console.log(`${classPreview ? 'Xem thử Thiếu 3 cục bộ' : demo ? 'Bản dùng thử' : 'Hệ thống'} TNTT Jeanne d’Arc · ${requestOrigin}`);
+  console.log(`${academicDemo ? 'Hồ sơ giáo lý giả lập' : classPreview ? 'Xem thử Thiếu 3 cục bộ' : demo ? 'Bản dùng thử' : 'Hệ thống'} TNTT Jeanne d’Arc · ${requestOrigin}`);
 });
 listen(candidate);

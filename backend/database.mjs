@@ -3,10 +3,12 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { dateKey, sunday } from '../frontend/calendar.mjs';
 import { googleEmail } from './members.mjs';
+import { migrateAcademic } from './academic/migrations.mjs';
 
-export const demo = process.argv.includes('--demo');
+export const academicDemo = process.argv.includes('--academic-demo');
+export const demo = academicDemo || process.argv.includes('--demo');
 export const classPreview = process.argv.includes('--class-preview');
-const path = resolve(classPreview ? './data/class-preview.sqlite' : demo ? './data/demo.sqlite' : process.env.DATABASE_PATH || './data/parish.sqlite');
+const path = resolve(academicDemo ? './data/academic-demo.sqlite' : classPreview ? './data/class-preview.sqlite' : demo ? './data/demo.sqlite' : process.env.DATABASE_PATH || './data/parish.sqlite');
 mkdirSync(dirname(path), { recursive: true });
 export const db = new DatabaseSync(path);
 db.exec(`
@@ -59,8 +61,8 @@ db.exec(`
 export function all(sql, ...params) { return db.prepare(sql).all(...params); }
 export function get(sql, ...params) { return db.prepare(sql).get(...params); }
 export function run(sql, ...params) { return db.prepare(sql).run(...params); }
-export function transaction(work) {
-  db.exec('BEGIN IMMEDIATE');
+export function transaction(work, { readOnly = false } = {}) {
+  db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
   try {
     const result = work();
     db.exec('COMMIT');
@@ -70,6 +72,8 @@ export function transaction(work) {
     throw error;
   }
 }
+
+migrateAcademic(db, transaction);
 
 export const lessonColumns = ['class_id', 'date', 'number', 'time', 'title', 'description', 'tasks', 'teacher', 'assistant'];
 export function saveLesson(lesson) {
@@ -86,6 +90,9 @@ export const demoUsers = {
 transaction(() => {
   if (!all('PRAGMA table_info(users)').some(({ name }) => name === 'admin_access')) {
     db.exec('ALTER TABLE users ADD COLUMN admin_access INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!all('PRAGMA table_info(users)').some(({ name }) => name === 'enabled')) {
+    db.exec('ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))');
   }
   run("UPDATE users SET role='staff',admin_access=1 WHERE role='board'");
   if (!all('PRAGMA table_info(program_imports)').some(({ name }) => name === 'default_teacher')) {

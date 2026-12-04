@@ -11,7 +11,7 @@ const schoolYear = (date) => String(Number(date.slice(0, 4)) - Number(date.slice
 const schoolYearLabel = (year) => `${year}–${Number(year) + 1}`;
 const nav = [
   ['tong-quan', 'home', 'Tổng quan'], ['lop', 'book', 'Lớp của tôi'], ['hoc-sinh', 'users', 'Học sinh của tôi'],
-  ['lich', 'calendar', 'Lịch giáo lý'], ['quan-tri', 'shield', 'Quản trị'],
+  ['lich', 'calendar', 'Lịch giáo lý'], ['quan-tri', 'shield', 'Quản trị'], ['giao-ly', 'book', 'Hồ sơ giáo lý'],
 ];
 const statuses = { present: ['check', 'Có mặt'], late: ['late', 'Đi trễ'], absent: ['x', 'Vắng mặt'] };
 const state = {
@@ -80,7 +80,7 @@ function refreshNoticesIndicator() {
 function shell(content) {
   const [page = 'tong-quan'] = state.route;
   const current = nav.find(([id]) => id === page) ?? nav[0];
-  const { user, demo, classPreview, staticDemo } = state.session;
+  const { user, demo, classPreview, staticDemo, academic, academicDemo } = state.session;
   const preferredClass = page === 'lop' && ownClasses().includes(state.route[1]) ? state.route[1] : ownClasses()[0];
   document.documentElement.dataset.theme = preferredClass ? tone(preferredClass) : 'leadership';
   app.innerHTML = `<div class="layout">
@@ -90,10 +90,11 @@ function shell(content) {
       <nav class="nav-list" aria-label="Quản lý giáo lý">
         <p class="nav-label">QUẢN LÝ GIÁO LÝ</p>
         ${nav.slice(0, 4).map(([id, symbol, label]) => navLink(id, symbol, label, page)).join('')}
+        ${academic ? navLink(...nav[5], page) : ''}
         ${manage() ? `<p class="nav-label secondary-label">HỆ THỐNG</p>${navLink(...nav[4], page)}` : ''}
       </nav>
       <div class="sidebar-bottom">
-        ${demo || classPreview ? `<div class="demo-label"><span></span>${classPreview && !staticDemo ? 'Xem thử cục bộ' : 'Dữ liệu dùng thử'}</div>` : ''}
+        ${demo || classPreview || academicDemo ? `<div class="demo-label"><span></span>${classPreview && !staticDemo ? 'Xem thử cục bộ' : 'Dữ liệu dùng thử'}</div>` : ''}
         <button class="account" data-action="account">${personAvatar(user.name)}<span><strong>${escape(user.name)}</strong><small>${roleLabel(user)}</small></span>${icon('down')}</button>
       </div>
     </aside>
@@ -286,24 +287,34 @@ function adminPage() {
 
 function loginPage() {
   delete document.documentElement.dataset.theme;
-  const { classPreview, googleEnabled, staticDemo } = state.session;
+  const { classPreview, googleEnabled, staticDemo, academicDemo } = state.session;
   const error = new URLSearchParams(location.search).get('dang-nhap');
   const errors = { 'chua-cap-quyen': 'Tài khoản này chưa được xác thực hoặc cấp quyền. Hãy liên hệ quản trị viên giáo xứ.', 'thu-lai': 'Chưa hoàn tất đăng nhập. Vui lòng thử lại.' };
   const googleMark = `<svg class="google-mark" viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.24 5.48-4.76 7.18l7.73 6C44.42 38.04 46.98 31.86 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.41 14.41 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
-  const signIn = classPreview ? button('Mở lớp Thiếu 3', 'book', 'class-preview', 'primary') : googleEnabled
+  const signIn = academicDemo ? `<form data-form="academic-login" class="modal-form"><label class="field">Tài khoản giả lập
+      <select name="email"><option value="minh.anh@example.test">Quản trị viên mẫu</option>
+      <option value="hanh.chinh@example.test">Ban hành chính mẫu</option><option value="glv01@example.test">Giáo lý viên mẫu</option></select></label>
+      <button type="submit" class="btn primary">Vào bản thử localhost</button><p class="form-error" role="alert" hidden></p></form>`
+    : classPreview ? button('Mở lớp Thiếu 3', 'book', 'class-preview', 'primary') : googleEnabled
     ? `<a class="google-button" href="/auth/google">${googleMark}Đăng nhập bằng Google</a>`
     : `<button class="google-button" type="button" disabled>${googleMark}Đăng nhập bằng Google</button>`;
   app.innerHTML = `<main class="login"><div class="login-art" aria-hidden="true"></div>
     <section class="login-box" aria-labelledby="login-title"><div class="login-card"><div class="brand login-brand">${logo()}</div>
-    <h1 id="login-title">${classPreview ? 'Xem thử lớp Thiếu 3' : 'Đăng nhập'}</h1><p>${staticDemo ? 'Xem lịch, điểm danh và nhập điểm với dữ liệu minh họa.' : classPreview ? 'Xem danh sách và thử điểm danh trong bản sao trên máy này.' : 'Dùng tài khoản Google đã được Giáo xứ Jeanne d’Arc cấp quyền.'}</p>
+    <h1 id="login-title">${classPreview ? 'Xem thử lớp Thiếu 3' : 'Đăng nhập'}</h1><p>${academicDemo ? 'Thử nghiệp vụ theo năm với dữ liệu giả lập.' : staticDemo ? 'Xem lịch, điểm danh và nhập điểm với dữ liệu minh họa.' : classPreview ? 'Xem danh sách và thử điểm danh trong bản sao trên máy này.' : 'Dùng tài khoản Google đã được Giáo xứ Jeanne d’Arc cấp quyền.'}</p>
     ${signIn}
     ${errors[error] ? `<p role="alert" class="form-error">${errors[error]}</p>` : ''}
-    ${classPreview || googleEnabled ? '' : '<p class="login-status">Đăng nhập Google đang chờ cấu hình.</p>'}</div></section></main>`;
+    ${academicDemo || classPreview || googleEnabled ? '' : '<p class="login-status">Đăng nhập Google đang chờ cấu hình.</p>'}</div></section></main>`;
 }
 
 function render() {
   if (!state.session.user) return loginPage();
   const [page] = state.route;
+  if (page === 'giao-ly' && state.session.academic) {
+    shell('<section class="academic" id="academic-workspace"><p role="status">Đang tải hồ sơ giáo lý…</p></section>');
+    const root = app.querySelector('#academic-workspace');
+    import('./academic.mjs').then(({ mountAcademic }) => mountAcademic(root)).catch((error) => { root.textContent = error.message; });
+    return;
+  }
   if (page === 'lop') return shell(isClassDetail() ? classPage() : classesPage());
   if (page === 'hoc-sinh') return shell(studentsPage());
   if (page === 'lich') return shell(schedulePage());
@@ -336,6 +347,7 @@ function leaveChanges() {
 async function readRoute(guard = true) {
   const previous = state.route;
   let next = location.hash.slice(1).split('/').filter(Boolean);
+  if (!next.length && state.session.academicDemo && state.session.user) next = ['giao-ly'];
   if (state.session.user && !manage() && next[0] === 'quan-tri') {
     next = ['tong-quan'];
     history.replaceState(null, '', '#tong-quan');
@@ -458,6 +470,7 @@ function memberDialog(member) {
     ${field('Tên hiển thị', 'name', member?.name, { required: true, length: 150 })}
     <label class="field"><span>Vai trò</span><span class="select-wrap"><select name="role">${Object.entries(roles).reverse().map(([key, label]) => `<option value="${key}" ${member?.role === key ? 'selected' : ''}>${label}</option>`).join('')}</select></span></label>
     <label class="member-permission" ${member?.role === 'staff' ? '' : 'hidden'}><input type="checkbox" name="admin_access" ${member?.admin_access ? 'checked' : ''}>Cấp thêm quyền quản trị cho tài khoản này</label>
+    <label class="member-permission"><input type="checkbox" name="enabled" ${member?.enabled === 0 ? '' : 'checked'}>Cho phép tài khoản đăng nhập</label>
     <fieldset><legend>Lớp phụ trách</legend><div class="checkbox-grid">${state.overview.classes.map((cls) => `<label><input type="checkbox" name="classes" value="${cls.id}" ${classes.includes(cls.id) ? 'checked' : ''}>${escape(cls.name)}</label>`).join('')}</div></fieldset>`, 'Lưu quyền'));
 }
 
@@ -498,7 +511,11 @@ async function submit(form) {
   const values = Object.fromEntries(fields);
   const options = (method, json = values) => ({ method, json });
   let message;
-  if (type === 'student') {
+  if (type === 'academic-login') {
+    await api('academic-demo/login', options('POST'));
+    location.replace('/?demo=academic#giao-ly');
+    return;
+  } else if (type === 'student') {
     const result = await api('students', options('POST'));
     message = result.notified ? `Đã thêm học sinh và thông báo cho ${result.notified} huynh trưởng.` : 'Đã thêm học sinh. Lớp chưa có huynh trưởng được phân công.';
   } else if (type === 'lesson') {
@@ -522,6 +539,7 @@ async function submit(form) {
   } else if (type === 'member') {
     values.classes = fields.getAll('classes');
     values.admin_access = fields.has('admin_access');
+    values.enabled = fields.has('enabled');
     await api('members', options('PUT'));
     if (values.email.toLowerCase() === state.session.user.email) state.session = await api('session');
     message = 'Đã lưu quyền thành viên.';
